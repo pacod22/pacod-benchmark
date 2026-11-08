@@ -48,6 +48,8 @@ export interface AgentView {
 		max_body_bytes: number;
 	};
 	busy?: { run_id: string; state: string } | null;
+	/** What the agent can do beyond the contract's first version; `jsonrpc` for MCP and A2A cells. */
+	features?: string[];
 }
 
 /** The run settings: what an admin set, over the environment's (`GET /settings`). */
@@ -147,13 +149,15 @@ export interface Stage {
 
 export interface CellConfig {
 	request: {
-		interface: 'openai' | 'anthropic' | 'gemini' | 'native' | 'embeddings';
+		interface: 'openai' | 'anthropic' | 'gemini' | 'native' | 'embeddings' | 'mcp' | 'a2a';
 		mode: 'managed' | 'proxy';
 		stream: boolean;
 		prompt_words: number;
 		max_tokens: number;
 		http: '1.1' | '2';
 		headers?: Record<string, string>;
+		/** MCP only: the client's revision (modern unless set); absent for every other interface. */
+		mcp_era?: 'modern' | 'legacy';
 	};
 	mock: MockProfile;
 	workspace: {
@@ -240,7 +244,15 @@ export interface Summary {
 	cancelled: number;
 	skipped: number;
 	status: Record<string, number>;
-	errors: { connect: number; timeout: number; body: number; other: number; cancelled: number };
+	/** `rpc`: 2xx answers that held a JSON-RPC error (MCP, A2A); absent when 0. */
+	errors: {
+		connect: number;
+		timeout: number;
+		body: number;
+		other: number;
+		cancelled: number;
+		rpc?: number;
+	};
 	bytes: number;
 	rps_mean: number;
 	rps_peak: number;

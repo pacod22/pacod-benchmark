@@ -75,6 +75,12 @@ describe('results', () => {
 	it('names cells by their axes', () => {
 		expect(cellLabel(cells[1])).toBe('mode managed');
 		expect(cellLabel(cells[0])).toBe('baseline openai 200 ms, load 10');
+		const tool = cell(4, 'baseline', {}, summary(100, null), 'bt');
+		tool.config.request.interface = 'mcp';
+		expect(cellLabel(tool)).toBe('baseline mcp 200 ms, load 10');
+		expect(cellLabel(cell(5, 'target', { 'request.mcp_era': 'legacy' }, null, 'k5'))).toBe(
+			'era legacy'
+		);
 	});
 
 	it('leaves an absent gateway figure absent', () => {

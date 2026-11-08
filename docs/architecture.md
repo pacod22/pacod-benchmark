@@ -28,8 +28,8 @@ pacod-bench run (command line): the same controller, no database, no UI, a repor
 |---|---|
 | `model` | One cell's configuration: `request`, `mock`, `workspace`, `key`, `load`, and its checks |
 | `plan` | Suites: axes by dotted path, every combination, the ones that cannot run left out with the reason, grouped or shuffled order, repetitions, baselines, the estimate |
-| `gw` | The management API, as an allow-list of the calls a run makes; deletes only below the run's own scratch organisation |
-| `scene` | The benchmark's mocks (`bench-load-mock-*`), the scratch organisation, a workspace per variant with its cache binding, a key per cell, the teardown |
+| `gw` | The management API, as an allow-list of the calls a run makes; deletes only below the run's own scratch organisation, and makes tool servers, remote agents and bundles only there, under names of its own (`bench-…`) |
+| `scene` | The benchmark's mocks (`bench-load-mock-*`), the scratch organisation, a workspace per variant with its cache binding, the tool cells' tool server, remote agent and bundles, a key per cell, the teardown |
 | `agents`, `split`, `requests` | The agents (`BENCH_AGENTS`), each agent's share, the request each call sends |
 | `collect` | The agents' seconds added up: one point a second, the whole cell's summary and the steady window's |
 | `controller` | A run, cell by cell; the target probe |
@@ -55,8 +55,11 @@ end), pacod-id (`identity.rs`), the reports (`reports.rs`) and the command line
 3. **Set the scene up** (managed gateways). The fingerprint (`/system/status`, `/response-cache`),
    the mocks of the families the cells need, a scratch organisation `bench-<run>`, a workspace
    per workspace variant with an explicit `response_cache` binding (the installation may switch
-   the cache on for every workspace), the mock models granted. Then it waits until every instance
-   has applied the configuration (`/system/config-versions/{v}`).
+   the cache on for every workspace), the mock models granted. For `mcp` and `a2a` cells, the
+   mock's tool server `bench-mcp` (probed, its tool `wait` approved by the hash the probe saw) and
+   agent `bench-a2a` (its card read and approved), and in each workspace a tool cell uses the
+   bundle `bench-tools` granting them; a tool cell's key names the bundle and no model. Then it
+   waits until every instance has applied the configuration (`/system/config-versions/{v}`).
 4. **Each cell**, in order:
    - the mock profile into the providers' URLs, if it changed; the cell's key (its mode and model,
      expiring 15 minutes after the cell's planned end); wait for the instances again;
@@ -71,7 +74,9 @@ end), pacod-id (`identity.rs`), the reports (`reports.rs`) and the command line
    listed as left over. A cancel goes the same way.
 
 Baseline cells run first: the same request and load from the same agents to
-`BENCH_BASELINE_MOCK_URL/x-mock/<profile>`, without any gateway.
+`BENCH_BASELINE_MOCK_URL/x-mock/<profile>`, without any gateway; a tool cell's to the mock's
+tool server (`/mcp`, 2026-07-28) or agent (`/a2a`), its latency in the request. Tool cells need
+agents with the feature `jsonrpc`, which count a JSON-RPC error answered with 200 as a failure.
 
 ## 4. The API
 
@@ -117,7 +122,10 @@ A cell's comparison key is the SHA-256 of its whole configuration (request, mock
 load) as canonical JSON. Cells with the same key ran the same configuration, in any run, on any
 target; only they are put side by side. A baseline's key covers what reaches the mock (family and
 profile, the request as the mock sees it, the load), not the mode or the gateway's settings, so
-that a managed and a proxy cell share one baseline.
+that a managed and a proxy cell share one baseline. A tool cell's baseline key adds its protocol
+(`mcp`, `a2a`), not the client's MCP revision: both revisions are measured against the mock's one
+server. Fields added since are left out of both keys when unset (`request.mcp_era`, the
+protocol), so that earlier keys stay as they were.
 
 ## 7. Vendoring
 

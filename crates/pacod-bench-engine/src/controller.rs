@@ -1,11 +1,12 @@
 //! One benchmark run, cell by cell.
 //!
 //! A run goes through these steps:
-//! 1. It asks every agent whether it is there, speaks this contract, is free, and allows each
-//!    cell's share of the load.
+//! 1. It asks every agent whether it is there, speaks this contract, is free, allows each
+//!    cell's share of the load, and, for MCP and A2A cells, counts JSON-RPC errors.
 //! 2. On a gateway it manages, it records the gateway's fingerprint, makes sure of the mocks,
-//!    and sets up the scratch organisation, its workspaces and grants, then waits until every
-//!    instance has applied them.
+//!    and sets up the scratch organisation, its workspaces and grants, and the tool server, the
+//!    remote agent and the bundles of the tool cells, then waits until every instance has
+//!    applied them.
 //! 3. For each cell: it writes the cell's mock profile and makes the cell's key (managed
 //!    targets), waits for the instances again, checks that no other calls are in flight at the
 //!    gateway, waits for the agents to be free, prepares them all at once (each probes the
@@ -26,7 +27,7 @@ use std::time::Duration;
 
 use chrono::{DateTime, Utc};
 use futures_util::future::join_all;
-use pacod_gw_load::contract::{AuthHeader, CONTRACT, Info, Prepare, Profile, RequestSpec, RunState};
+use pacod_gw_load::contract::{AuthHeader, CONTRACT, FEATURE_JSONRPC, Info, Prepare, Profile, RequestSpec, RunState};
 use ring::digest;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -39,7 +40,7 @@ use crate::gw::{GwAdmin, GwError};
 use crate::model::{CellConfig, Interface, Placement};
 use crate::plan::{CellKind, DRAIN_S, Plan, PlannedCell};
 use crate::requests::{self, Names};
-use crate::scene::{self, MOCK_SECRET, Mocks, Scene};
+use crate::scene::{self, MOCK_SECRET, Mocks, Scene, ToolNeeds};
 use crate::split::{self, Share};
 
 /// How often the agents are asked for their seconds.
@@ -415,6 +416,20 @@ impl Runner {
             }
             checked.push(info);
         }
+        // An older agent ignores `success: jsonrpc`: a tool call refused with a JSON-RPC error
+        // and HTTP 200 would count as a success.
+        if let Some(c) = self.input.plan.cells.iter().find(|c| c.config.request.interface.is_tool()) {
+            for (a, info) in agents.iter().zip(&checked) {
+                if !info.features.iter().any(|f| f == FEATURE_JSONRPC) {
+                    return Err(RunError::Failed(format!(
+                        "agent {} does not count JSON-RPC errors (no feature {FEATURE_JSONRPC}), which the {} cells need: \
+                         update it to pacod-gw's load agent with tools and agents",
+                        a.name(),
+                        c.config.request.interface.as_str()
+                    )));
+                }
+            }
+        }
         for c in &self.input.plan.cells {
             let budget = budget(&c.config, agents.len()).map_err(RunError::Failed)?;
             let shares = split::shares(&c.config.load, agents.len(), budget);
@@ -442,20 +457,37 @@ impl Runner {
         let mut needs = Vec::new();
         let mut profiles = BTreeMap::new();
         let mut variants = Vec::new();
+        let mut tools = ToolNeeds::default();
+        let mut tool_variants = Vec::new();
         for c in &targets {
+            if !variants.contains(&c.config.workspace) {
+                variants.push(c.config.workspace);
+            }
+            let interface = c.config.request.interface;
+            // A tool cell reaches no model: its latency is in its request.
+            if interface.is_tool() {
+                tools.mcp |= interface == Interface::Mcp;
+                tools.a2a |= interface == Interface::A2a;
+                if !tool_variants.contains(&c.config.workspace) {
+                    tool_variants.push(c.config.workspace);
+                }
+                continue;
+            }
             let need = (c.config.family(), c.config.request.interface == Interface::Embeddings);
             if !needs.contains(&need) {
                 needs.push(need);
             }
             profiles.entry(c.config.family()).or_insert_with(|| c.config.mock.spec());
-            if !variants.contains(&c.config.workspace) {
-                variants.push(c.config.workspace);
-            }
         }
-        self.mocks = scene::ensure_mocks(&gw, mock_url, &needs, &profiles).await?;
+        if !needs.is_empty() {
+            self.mocks = scene::ensure_mocks(&gw, mock_url, &needs, &profiles).await?;
+        }
         let models: Vec<String> = self.mocks.models.iter().map(|m| m.model_id.clone()).collect();
         let name = format!("{}{}", crate::gw::SCRATCH_ORG_PREFIX, self.input.short);
         scene::scratch(&gw, &mut self.scene, &name, &variants, &models).await?;
+        let tool_workspaces: Vec<String> =
+            tool_variants.iter().filter_map(|v| self.scene.workspace(v)).map(str::to_owned).collect();
+        scene::tools(&gw, &mut self.scene, mock_url, tools, &tool_workspaces).await?;
         if !gw.settle(SETTLE_TIMEOUT).await? {
             self.send(RunEvent::Warning("the gateway's instances had not applied the scene after 30 s".into()));
         }
@@ -507,7 +539,14 @@ impl Runner {
                 )));
             };
             let (spec, auth) = requests::baseline(cfg, scene::upstream_of(cfg.family(), embeddings));
-            let base = format!("{}/x-mock/{}", url.trim_end_matches('/'), cfg.mock.spec());
+            // The mock's tool server and agent sit at its root (`/mcp`, `/a2a`), outside the
+            // providers' emulations that read a profile from the path: their latency is in the
+            // request.
+            let base = if cfg.request.interface.is_tool() {
+                url.trim_end_matches('/').to_owned()
+            } else {
+                format!("{}/x-mock/{}", url.trim_end_matches('/'), cfg.mock.spec())
+            };
             return Ok((Some(base), MOCK_SECRET.to_owned(), spec, auth));
         }
         match &self.input.target {
@@ -522,12 +561,18 @@ impl Runner {
             }
             Target::Managed { gw, mock_url, data_plane } => {
                 let (gw, mock_url, data_plane) = (gw.clone(), mock_url.clone(), data_plane.clone());
-                scene::set_profile(&gw, &mut self.mocks, &mock_url, cfg.family(), &cfg.mock.spec()).await?;
-                let model = self
-                    .mocks
-                    .model(cfg.family(), embeddings)
-                    .cloned()
-                    .ok_or_else(|| CellError::Failed(format!("no {} mock model was set up", cfg.family())))?;
+                // A tool cell has no model, and its latency travels in its request.
+                let model = if cfg.request.interface.is_tool() {
+                    None
+                } else {
+                    scene::set_profile(&gw, &mut self.mocks, &mock_url, cfg.family(), &cfg.mock.spec()).await?;
+                    Some(
+                        self.mocks
+                            .model(cfg.family(), embeddings)
+                            .cloned()
+                            .ok_or_else(|| CellError::Failed(format!("no {} mock model was set up", cfg.family())))?,
+                    )
+                };
                 let ws = self
                     .scene
                     .workspace(&cfg.workspace)
@@ -536,7 +581,8 @@ impl Runner {
                 let drain = DRAIN_S.min(cfg.load.timeout_s);
                 let ends = Utc::now() + chrono::Duration::seconds((cfg.load.duration_s() + drain + 120) as i64);
                 let name = format!("bench-{}-c{}-r{}", self.input.short, c.index, c.rep);
-                let made = scene::cell_key(&gw, &mut self.scene, &ws, cfg, &model.model_id, &name, ends).await?;
+                let model_id = model.as_ref().map(|m| m.model_id.as_str());
+                let made = scene::cell_key(&gw, &mut self.scene, &ws, cfg, model_id, &name, ends).await?;
                 self.cell_key = Some(made.id.clone());
                 res.key_hint = made.id.clone();
                 self.send(RunEvent::Scene(self.scene.clone()));
@@ -546,7 +592,9 @@ impl Runner {
                         "the gateway's instances had not applied the cell's key after 30 s",
                     ));
                 }
-                let names = Names { model: model.model, provider: model.provider, upstream: model.upstream };
+                let names = model
+                    .map(|m| Names { model: m.model, provider: m.provider, upstream: m.upstream })
+                    .unwrap_or_default();
                 Ok((
                     data_plane,
                     made.secret,
@@ -906,7 +954,7 @@ pub async fn probe(target: &Target, agent: &AgentClient, short: &str) -> Result<
                     .map_err(|e| e.to_string())?;
                 let ws = scene.workspaces[0].1.clone();
                 let ends = Utc::now() + chrono::Duration::seconds(120);
-                let key = scene::cell_key(gw, &mut scene, &ws, &cfg, &model.model_id, &name, ends)
+                let key = scene::cell_key(gw, &mut scene, &ws, &cfg, Some(&model.model_id), &name, ends)
                     .await
                     .map_err(|e| e.to_string())?;
                 settled = Some(gw.settle(SETTLE_TIMEOUT).await.map_err(|e| e.to_string())?);
@@ -1040,6 +1088,16 @@ fn flags(res: &mut CellResult, col: &Collector) {
             res.flags
                 .push(Flag::new(&format!("refused_{code}"), format!("{n} calls were refused with {code} ({why})")));
         }
+    }
+    if col.whole.errors.rpc > 0 {
+        res.flags.push(Flag::new(
+            "rpc_errors",
+            format!(
+                "{} answers held a JSON-RPC error: a tool or agent the key may not use, one held until approved again, \
+                 or a request the gateway refused",
+                col.whole.errors.rpc
+            ),
+        ));
     }
     if col.whole.errors.timeout > 0 {
         res.flags

@@ -4,9 +4,10 @@
 //! The token is a platform admin's (`BENCH_GW_ADMIN_TOKEN`, or the one sealed with a gateway
 //! added through the UI): a `pidt_` service-account token when the gateway signs in through
 //! pacod-id, a `pgwa_` admin token otherwise. A platform admin
-//! may do everything, so this client is the boundary: there is no generic pass-through, and
+//! may do everything, so this client is the boundary: there is no generic pass-through,
 //! [`GwAdmin::delete`] takes only paths below the run's own scratch organisation or the
-//! benchmark's own mock objects.
+//! benchmark's own mock objects, and the calls about tool servers, remote agents and tool
+//! bundles take only the run's scratch organisations and names of the benchmark's own.
 //!
 //! Every answer that changed the configuration carries `x-gw-config-version`; the client keeps
 //! the highest, and [`GwAdmin::settle`] waits until every gateway instance has applied it.
@@ -312,6 +313,103 @@ impl GwAdmin {
         }
     }
 
+    // --- the run's tool server, remote agent and bundles (pacod-gw runbook section 21) -------
+
+    /// One of the run's scratch organisations (`orgs`, by id), and a path segment that cannot
+    /// leave it.
+    fn in_scratch(org: &str, orgs: &[String]) -> Result<(), GwError> {
+        if !orgs.iter().any(|o| o == org) {
+            return Err(GwError::Refusal(format!("{org} is not the run's scratch organisation")));
+        }
+        Self::segment(org)
+    }
+
+    /// An id or a tool's name as one segment of a path: nothing that reaches another object.
+    fn segment(text: &str) -> Result<(), GwError> {
+        let fits = !text.is_empty() && text.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_');
+        if fits { Ok(()) } else { Err(GwError::Refusal(format!("{text:?} is not an id the benchmark uses"))) }
+    }
+
+    /// A name of the benchmark's own (`bench-…`).
+    fn own_name(body: &Value) -> Result<(), GwError> {
+        let name = body["name"].as_str().unwrap_or("");
+        if name.starts_with(SCRATCH_ORG_PREFIX) {
+            Ok(())
+        } else {
+            Err(GwError::Refusal(format!("{name:?} is not a name of the benchmark's")))
+        }
+    }
+
+    /// `POST /orgs/{org}/tool-servers`.
+    pub async fn create_tool_server(&self, org: &str, body: &Value, orgs: &[String]) -> Result<String, GwError> {
+        Self::in_scratch(org, orgs)?;
+        Self::own_name(body)?;
+        Self::id_of(&self.post(&format!("/orgs/{org}/tool-servers"), body).await?, "POST tool-servers")
+    }
+
+    /// `POST /orgs/{org}/tool-servers/{id}/probe`: the revision the server speaks, and each tool
+    /// with the hash of the definition it lists now.
+    pub async fn probe_tool_server(&self, org: &str, id: &str, orgs: &[String]) -> Result<Value, GwError> {
+        Self::in_scratch(org, orgs)?;
+        Self::segment(id)?;
+        self.post(&format!("/orgs/{org}/tool-servers/{id}/probe"), &json!({})).await
+    }
+
+    /// `POST /orgs/{org}/tool-servers/{id}/tools/{tool}/approve`: pins the definition `hash`
+    /// names.
+    pub async fn approve_tool(
+        &self,
+        org: &str,
+        id: &str,
+        tool: &str,
+        hash: &str,
+        orgs: &[String],
+    ) -> Result<(), GwError> {
+        Self::in_scratch(org, orgs)?;
+        Self::segment(id)?;
+        Self::segment(tool)?;
+        self.post(&format!("/orgs/{org}/tool-servers/{id}/tools/{tool}/approve"), &json!({ "hash": hash })).await?;
+        Ok(())
+    }
+
+    /// `POST /orgs/{org}/remote-agents`.
+    pub async fn create_remote_agent(&self, org: &str, body: &Value, orgs: &[String]) -> Result<String, GwError> {
+        Self::in_scratch(org, orgs)?;
+        Self::own_name(body)?;
+        Self::id_of(&self.post(&format!("/orgs/{org}/remote-agents"), body).await?, "POST remote-agents")
+    }
+
+    /// `POST /orgs/{org}/remote-agents/{id}/probe`: the card as the agent serves it, and its
+    /// hash.
+    pub async fn probe_remote_agent(&self, org: &str, id: &str, orgs: &[String]) -> Result<Value, GwError> {
+        Self::in_scratch(org, orgs)?;
+        Self::segment(id)?;
+        self.post(&format!("/orgs/{org}/remote-agents/{id}/probe"), &json!({})).await
+    }
+
+    /// `POST /orgs/{org}/remote-agents/{id}/card/approve`.
+    pub async fn approve_card(&self, org: &str, id: &str, hash: &str, orgs: &[String]) -> Result<(), GwError> {
+        Self::in_scratch(org, orgs)?;
+        Self::segment(id)?;
+        self.post(&format!("/orgs/{org}/remote-agents/{id}/card/approve"), &json!({ "hash": hash })).await?;
+        Ok(())
+    }
+
+    /// `POST /orgs/{org}/workspaces/{ws}/tool-bundles`.
+    pub async fn create_tool_bundle(
+        &self,
+        org: &str,
+        ws: &str,
+        body: &Value,
+        orgs: &[String],
+    ) -> Result<String, GwError> {
+        Self::in_scratch(org, orgs)?;
+        Self::segment(ws)?;
+        Self::own_name(body)?;
+        let path = format!("/orgs/{org}/workspaces/{ws}/tool-bundles");
+        Self::id_of(&self.post(&path, body).await?, "POST tool-bundles")
+    }
+
     // --- results -----------------------------------------------------------------------------
 
     /// `POST /benchmark-reports`: a report, as its raw bytes (the gateway keeps them as sent).
@@ -332,5 +430,29 @@ impl GwAdmin {
             return Err(refused(status, "POST /benchmark-reports".into(), &value));
         }
         Ok(value)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn the_tool_calls_stay_in_the_scratch_organisation_and_on_the_benchmarks_names() {
+        // Nothing listens there: a refusal comes before any call.
+        let gw = GwAdmin::new("http://127.0.0.1:9", "t", reqwest::Client::new());
+        let orgs = vec!["org_1".to_owned()];
+        let server = json!({ "name": "bench-mcp", "url": "http://m/mcp" });
+        let refused = |r: Result<String, GwError>| matches!(r, Err(GwError::Refusal(_)));
+        assert!(refused(gw.create_tool_server("org_2", &server, &orgs).await), "another organisation");
+        assert!(refused(gw.create_tool_server("org_1", &json!({ "name": "prod-tools" }), &orgs).await));
+        assert!(refused(gw.create_remote_agent("org_1", &json!({ "name": "agent" }), &orgs).await));
+        assert!(refused(
+            gw.create_tool_bundle("org_1", "ws_1/../../x", &json!({ "name": "bench-tools" }), &orgs).await
+        ));
+        assert!(matches!(gw.approve_tool("org_1", "ts_1", "../x", "h", &orgs).await, Err(GwError::Refusal(_))));
+        assert!(matches!(gw.probe_remote_agent("org_1", "ra?x=1", &orgs).await, Err(GwError::Refusal(_))));
+        // Within the bounds, the call is made (and finds nobody).
+        assert!(matches!(gw.create_tool_server("org_1", &server, &orgs).await, Err(GwError::Unreachable(_))));
     }
 }

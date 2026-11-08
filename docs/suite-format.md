@@ -32,12 +32,13 @@ baseline: true                             # a baseline cell straight to the moc
 
 | Field | Values | Default |
 |---|---|---|
-| `request.interface` | `openai`, `anthropic`, `gemini`, `native` (managed only), `embeddings` (never streamed) | `openai` |
+| `request.interface` | `openai`, `anthropic`, `gemini`, `native` (managed only), `embeddings` (never streamed); `mcp`, `a2a`: the gateway's tools and agents (below) | `openai` |
+| `request.mcp_era` | `mcp` only: the revision the client speaks to the gateway, `modern` (2026-07-28) or `legacy` (2025-11-25) | `modern` |
 | `request.mode` | `managed`, `proxy` | `managed` |
 | `request.stream` | streamed answers, or whole | `true` |
 | `request.prompt_words`, `request.max_tokens` | 1 to 20 000, 1 to 100 000 | 60, 64 |
 | `request.http` | `"1.1"`, `"2"` | `"1.1"` |
-| `request.headers` | further headers (`x-gw-template`, …); not the key's, `content-type` or `x-gw-cache` | none |
+| `request.headers` | further headers (`x-gw-template`, …); not the key's, `content-type` or `x-gw-cache`, nor for `mcp` and `a2a` `accept`, `mcp-*` or `a2a-version` | none |
 | `mock.family` | `openai`, `anthropic`, `gemini`: the dialect the gateway speaks upstream | `openai` |
 | `mock.delay_ms`, `mock.chunk_delay_ms`, `mock.chunks` | the mock's latency: before the head, between chunks, chunks of an answer | 200, 20, 20 |
 | `workspace.cache` | the response cache's binding: `off`, `shadow`, `enforce` | `off` |
@@ -54,6 +55,28 @@ baseline: true                             # a baseline cell straight to the moc
 
 A steady load is a jump and a stretch: `[{duration_s: 0, target: 10}, {duration_s: 60, target: 10}]`.
 
+**Tools and agents** (pacod-gw runbook section 21). `mcp` and `a2a` call the gateway's own
+servers rather than a model, on a gateway the benchmark manages, in managed mode, without the
+response cache. The run registers the mock's tool server (`bench-mcp`) and agent (`bench-a2a`)
+in its scratch organisation and grants them through a bundle (`bench-tools`) that each tool
+cell's key names.
+
+| Interface | Each call | Its baseline, straight to the mock |
+|---|---|---|
+| `mcp`, `modern` | `POST /mcp`: `tools/call` of `bench-mcp__wait`, with `_meta` and the headers `MCP-Protocol-Version`, `Mcp-Method` and `Mcp-Name` | `POST /mcp`, the same call of `wait` |
+| `mcp`, `legacy` | The same call without `_meta`, and `MCP-Protocol-Version: 2025-11-25` alone | The same as `modern`: both revisions share one baseline |
+| `a2a` | `POST /a2a/bench-a2a`, `A2A-Version: 1.0`: `SendStreamingMessage` when streamed, else `SendMessage` | `POST /a2a`, the same message |
+
+- `mock.delay_ms` is the latency: the tool waits that long (`ms`), and so does the agent
+  (`params.metadata["mock/delay_ms"]`). The text is the prompt, which the tool and the agent
+  answer with.
+- What shapes a model's answer does not apply. `mock.family`, `mock.chunk_delay_ms`,
+  `mock.chunks` and `request.max_tokens` are set to their defaults; an MCP call is never
+  streamed.
+- An answer with a JSON-RPC error counts as a failure (`errors.rpc`), even when it comes with
+  HTTP 200, as MCP and A2A answer most errors. A tool's result with `isError` is a success.
+  This needs agents with the feature `jsonrpc`: a run of tool cells refuses older ones.
+
 ## 3. Axes
 
 An axis names a field by its dotted path and lists its values; each combination is a cell.
@@ -63,11 +86,18 @@ Combinations that cannot run are left out, and the plan says why:
 
 - proxy mode relays the interface's own dialect: it needs the mock family of that dialect;
 - native is managed only; embeddings come from the OpenAI mock;
+- `mcp` and `a2a` run on a managed gateway, in managed mode, uncached; `request.mcp_era` means
+  nothing to any other interface, so an axis over it makes their cells twice, kept once;
 - the response cache never answers proxy mode or embeddings;
 - the same configuration twice is kept once.
 
+A cell's axes, which name it in the results, are the values it runs with: a value the checks
+changed (embeddings and MCP calls are never streamed) shows as changed, and an axis of a field
+the cell does not have (`request.mcp_era` of an A2A cell) is left out.
+
 On an external target, the benchmark sets nothing up: axes below `mock`, `workspace` and `key`
-are refused, and the mock the target declares replaces the suite's.
+are refused, the mock the target declares replaces the suite's, and `mcp` and `a2a` cells are
+left out.
 
 What only a deployment decides (analytics, the cache store, the scale layout, the minimal gateway,
 the hardware) is no axis: register each deployment as a target and run the same suite on each.

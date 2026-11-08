@@ -9,7 +9,7 @@
 | The key-encryption key (`BENCH_KEK`, older ones in `BENCH_KEK_OLD`) | The API's environment or a mounted file | Every sealed token, together with the database |
 | The agents' token (`BENCH_AGENT_TOKEN`) | The API's environment | Load on request, from every agent that takes it |
 | Pasted keys of external targets | The API's memory, until the run starts and for its duration | Calls on that target, maybe paid |
-| Each cell's scratch key | The API's memory and the agents', for the cell | Calls in the cell's mode and model only, expiring 15 minutes after the cell's planned end |
+| Each cell's scratch key | The API's memory and the agents', for the cell | Calls in the cell's mode and model only (a tool cell's: the run's bundle, and the free mock models granted to its workspace), expiring 15 minutes after the cell's planned end |
 | pacod-id's client secrets, the UI's session secret | The API's and the UI's environment | Sign-in and the authorization feed |
 | Results | PostgreSQL `bench` | Descriptions of deployments and their figures |
 
@@ -20,8 +20,9 @@ The token is a platform admin's, broader than the gateway's own load tests use (
 the admin's delegated session). So:
 
 - a holder of `bench.runs.start` can, through a run, create and delete scratch organisations,
-  workspaces, keys and grants on the gateway, and rewrite the URLs of the benchmark's mock
-  providers (`bench-load-mock-*`);
+  workspaces, keys and grants on the gateway, the tool server, remote agent and bundle of the
+  tool cells in them (each pointed at the mock, approved by the hash the gateway saw), and
+  rewrite the URLs of the benchmark's mock providers (`bench-load-mock-*`);
 - a holder of `bench.targets.manage` can aim the agents at any URL with a key they paste, and
   point a gateway added through the UI at another mock or data plane: the benchmark's mock
   providers on that gateway, and the cells' scratch keys, follow; the admin token does not
@@ -36,8 +37,9 @@ What limits it:
 
 - **An allow-list.** The API's client of the management API has a method for each call a run
   makes and no generic one (`crates/pacod-bench-engine/src/gw.rs`). It deletes only below the
-  run's own scratch organisation (by id), and writes providers and models only by the
-  `bench-load-mock` names.
+  run's own scratch organisation (by id), writes providers and models only by the
+  `bench-load-mock` names, and makes tool servers, remote agents and bundles only in the run's
+  scratch organisation under names of its own (`bench-…`).
 - **The token in a file**, never on a command line, never logged, never in a report. A
   gateway added through the UI keeps its token in the database, sealed (section 2.1).
 - **The API on pacod-admin-net alone**, never published by Caddy; only the UI's server calls it.

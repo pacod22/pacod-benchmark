@@ -1,0 +1,25 @@
+# The gateway's tools and agents: a tool call on its MCP server, from clients of both MCP
+# revisions, and a message to a remote agent through its A2A proxy, at two load levels. The run
+# registers the mock's tool server and agent in its scratch organisation, approves the tool
+# `wait` and the agent's card, and grants both through a bundle; a baseline per protocol and load
+# level calls the mock straight. The mock's delay is the tool's and the agent's latency.
+#
+# Needs a managed gateway whose PGW_TOOL_EGRESS_ALLOW_PRIVATE lists the mock (gw-load-mock), and
+# agents with the feature jsonrpc (docs/runbook.md, section 5).
+#   pacod-bench plan --suite examples/suites/tools.yaml
+# A2A has no MCP revision: its legacy cells are the same as its modern ones, and left out.
+name: Tools and agents
+description: MCP tool calls in both revisions and A2A messages, at two load levels.
+base:
+  request: { interface: mcp, mode: managed, stream: true, prompt_words: 8 }
+  mock: { delay_ms: 200 }
+  workspace: { audit: on_request }
+  load:
+    mode: concurrency
+    stages: [{ duration_s: 0, target: 10 }, { duration_s: 30, target: 10 }]
+    timeout_s: 120
+    warmup_s: 5
+axes:
+  request.interface: [mcp, a2a]
+  request.mcp_era: [modern, legacy]
+  load.target: [10, 50]

@@ -190,6 +190,7 @@ impl Totals {
         e.body += iv.errors.body;
         e.other += iv.errors.other;
         e.cancelled += iv.errors.cancelled;
+        e.rpc += iv.errors.rpc;
         self.lag_max = self.lag_max.max(iv.lag_ms.max);
         self.hist.ttfb.merge(&iv.ttfb);
         self.hist.total.merge(&iv.total);

@@ -4,7 +4,7 @@
 //! (`request.mode`, `mock.delay_ms`, `workspace.cache`, `key.inspect`, `load.target`):
 //!
 //! - `request`: the call itself. Interface, managed or proxy mode, stream or whole answer,
-//!   prompt and answer size, HTTP version, extra headers.
+//!   prompt and answer size, HTTP version, extra headers; for MCP, the client's revision.
 //! - `mock`: the mock provider behind the gateway and its latency, written into the provider's
 //!   URLs (`…/x-mock/delay=200,chunk_delay=20,chunks=20/v1`).
 //! - `workspace`: the scratch workspace's settings through the management API: the response
@@ -37,6 +37,46 @@ pub enum Interface {
     Native,
     /// OpenAI embeddings (never streamed).
     Embeddings,
+    /// A tool call on the gateway's MCP server (`POST /mcp`): the `wait` tool of the
+    /// benchmark's tool server, never streamed.
+    Mcp,
+    /// A message to a remote agent through the gateway's A2A proxy (`POST /a2a/{name}`):
+    /// `SendStreamingMessage` when streamed, else `SendMessage`.
+    A2a,
+}
+
+impl Interface {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Interface::Openai => "openai",
+            Interface::Anthropic => "anthropic",
+            Interface::Gemini => "gemini",
+            Interface::Native => "native",
+            Interface::Embeddings => "embeddings",
+            Interface::Mcp => "mcp",
+            Interface::A2a => "a2a",
+        }
+    }
+
+    /// A call of the gateway's tools and agents rather than of a model: no model, no mock
+    /// provider, the mock's latency in the request itself.
+    pub fn is_tool(self) -> bool {
+        matches!(self, Interface::Mcp | Interface::A2a)
+    }
+}
+
+/// The MCP revision a client speaks to the gateway. The gateway speaks to the benchmark's tool
+/// server in 2026-07-28 either way: the mock's 2025-11-25 server needs a session, which a load
+/// test of one request per call cannot hold.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum McpEra {
+    /// 2026-07-28: stateless, with `_meta` and the `MCP-Protocol-Version`, `Mcp-Method` and
+    /// `Mcp-Name` headers, which the gateway checks against the body.
+    Modern,
+    /// 2025-11-25, as a client sends a call after its `initialize`: no `_meta`, the version
+    /// header only. The gateway keeps no session, so no `initialize` is needed first.
+    Legacy,
 }
 
 /// How the gateway serves a call: planned and possibly translated, or relayed unchanged.
@@ -181,6 +221,11 @@ pub struct RequestShape {
     /// Headers every call carries besides the ones the request needs (`x-gw-template`, …).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub headers: BTreeMap<String, String>,
+    /// MCP only: the revision the client speaks; modern unless set. Left out for every other
+    /// interface, so that the configurations, and the comparison keys, of earlier cells stay as
+    /// they were.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mcp_era: Option<McpEra>,
 }
 
 fn default_interface() -> Interface {
@@ -201,6 +246,7 @@ impl Default for RequestShape {
             max_tokens: default_max_tokens(),
             http: HttpVersion::Http1,
             headers: BTreeMap::new(),
+            mcp_era: None,
         }
     }
 }
@@ -257,9 +303,9 @@ impl MockProfile {
         Ok(())
     }
 
-    /// How long the mock takes for one call at least, in milliseconds: a streamed call takes
-    /// `delay + (chunks − 1) × chunk delay` (pacod-gw docs/testing.md §9.2), a whole answer the
-    /// delay.
+    /// How long the mock takes for one model call at least, in milliseconds: a streamed call
+    /// takes `delay + (chunks − 1) × chunk delay` (pacod-gw docs/testing.md §9.2), a whole answer
+    /// the delay. [`CellConfig::floor_ms`] covers tool calls too.
     pub fn floor_ms(&self, stream: bool) -> f64 {
         if stream {
             f64::from(self.delay_ms) + f64::from(self.chunks.saturating_sub(1)) * f64::from(self.chunk_delay_ms)
@@ -389,16 +435,30 @@ impl CellConfig {
             Interface::Openai | Interface::Embeddings => Some(Family::Openai),
             Interface::Anthropic => Some(Family::Anthropic),
             Interface::Gemini => Some(Family::Gemini),
-            Interface::Native => None,
+            Interface::Native | Interface::Mcp | Interface::A2a => None,
         }
     }
 
-    /// Normalises what the configuration implies (embeddings are never streamed) and says why
-    /// it cannot run, if it cannot.
+    /// Normalises what the configuration implies (embeddings and MCP calls are never streamed,
+    /// the MCP revision is set for MCP alone, a tool call has no model to shape) and says why it
+    /// cannot run, if it cannot.
     pub fn check(&mut self, target: TargetKind) -> Result<(), String> {
         let r = &mut self.request;
-        if r.interface == Interface::Embeddings {
+        if matches!(r.interface, Interface::Embeddings | Interface::Mcp) {
             r.stream = false;
+        }
+        r.mcp_era = match r.interface {
+            Interface::Mcp => Some(r.mcp_era.unwrap_or(McpEra::Modern)),
+            _ => None,
+        };
+        if r.interface.is_tool() {
+            // A tool call reaches no model: the mock's delay is the tool's or the agent's
+            // latency, and what shapes a model's answer means nothing. Set to their defaults, an
+            // axis over them makes the same cell, which the plan keeps once.
+            r.max_tokens = default_max_tokens();
+            self.mock.family = Family::Openai;
+            self.mock.chunk_delay_ms = default_chunk_delay();
+            self.mock.chunks = default_chunks();
         }
         if !(1..=20_000).contains(&r.prompt_words) {
             return Err("request.prompt_words is between 1 and 20000".into());
@@ -420,9 +480,31 @@ impl CellConfig {
             if value.contains(['\r', '\n', '\0']) {
                 return Err(format!("the value of request.headers.{name} holds a line break"));
             }
+            // The protocols' own headers follow the request: a different one would make the
+            // gateway refuse every call, or measure another request than the one planned.
+            if r.interface.is_tool() && (lower.starts_with("mcp-") || lower == "a2a-version" || lower == "accept") {
+                return Err(format!(
+                    "request.headers may not set {name}: the {} request sets it",
+                    r.interface.as_str()
+                ));
+            }
         }
         if r.mode == GwMode::Proxy && r.interface == Interface::Native {
             return Err("the native interface exists in managed mode only".into());
+        }
+        if r.interface.is_tool() {
+            let what = r.interface.as_str();
+            if target == TargetKind::External {
+                return Err(format!(
+                    "{what} needs a gateway the benchmark manages: it registers the tool server or the agent there"
+                ));
+            }
+            if r.mode != GwMode::Managed {
+                return Err(format!("{what} calls are the gateway's own: managed mode only"));
+            }
+            if self.workspace.cache != CacheMode::Off {
+                return Err(format!("{what} calls are never cached"));
+            }
         }
         self.mock.check()?;
         let m = &self.mock;
@@ -476,6 +558,17 @@ impl CellConfig {
     /// The mock family this cell's model comes from.
     pub fn family(&self) -> Family {
         if self.request.interface == Interface::Embeddings { Family::Openai } else { self.mock.family }
+    }
+
+    /// How long the mock takes for one of this cell's calls at least, in milliseconds. A tool
+    /// call and a message to an agent wait the mock's delay; a streamed message's two events
+    /// follow at once.
+    pub fn floor_ms(&self) -> f64 {
+        if self.request.interface.is_tool() {
+            f64::from(self.mock.delay_ms)
+        } else {
+            self.mock.floor_ms(self.request.stream)
+        }
     }
 }
 
@@ -593,5 +686,62 @@ mod tests {
         assert_eq!(m.floor_ms(true), 580.0);
         assert_eq!(m.floor_ms(false), 200.0);
         assert_eq!(m.spec(), "delay=200,chunk_delay=20,chunks=20");
+    }
+
+    #[test]
+    fn a_tool_cell_is_normalised_to_what_a_tool_call_uses() {
+        let mut c = cell();
+        c.request.interface = Interface::Mcp;
+        c.request.max_tokens = 500;
+        c.mock = MockProfile { family: Family::Gemini, delay_ms: 150, chunk_delay_ms: 3, chunks: 7 };
+        c.check(TargetKind::Managed).unwrap();
+        assert!(!c.request.stream, "an MCP call is never streamed");
+        assert_eq!(c.request.mcp_era, Some(McpEra::Modern), "modern unless set");
+        assert_eq!(c.request.max_tokens, 64);
+        assert_eq!(c.mock, MockProfile { delay_ms: 150, ..MockProfile::default() }, "only the delay is the tool's");
+        assert_eq!(c.floor_ms(), 150.0);
+
+        let mut a = cell();
+        a.request.interface = Interface::A2a;
+        a.request.mcp_era = Some(McpEra::Legacy);
+        a.check(TargetKind::Managed).unwrap();
+        assert!(a.request.stream, "a message to an agent may be streamed");
+        assert_eq!(a.request.mcp_era, None, "the MCP revision is MCP's alone");
+        assert_eq!(a.floor_ms(), 200.0, "the two events of a stream follow at once");
+
+        let mut o = cell();
+        o.request.mcp_era = Some(McpEra::Legacy);
+        o.check(TargetKind::Managed).unwrap();
+        assert_eq!(o.request.mcp_era, None);
+        assert!(!serde_json::to_string(&o.request).unwrap().contains("mcp_era"), "left out, as before");
+    }
+
+    #[test]
+    fn tool_cells_run_on_a_managed_gateway_in_managed_mode_uncached() {
+        for interface in [Interface::Mcp, Interface::A2a] {
+            let mut c = cell();
+            c.request.interface = interface;
+            assert!(c.check(TargetKind::Managed).is_ok());
+            let e = c.check(TargetKind::External).unwrap_err();
+            assert!(e.contains("a gateway the benchmark manages"), "{e}");
+            let mut p = c.clone();
+            p.request.mode = GwMode::Proxy;
+            assert!(p.check(TargetKind::Managed).unwrap_err().contains("managed mode only"));
+            let mut k = c.clone();
+            k.workspace.cache = CacheMode::Shadow;
+            assert!(k.check(TargetKind::Managed).unwrap_err().contains("never cached"));
+            for header in ["Mcp-Name", "mcp-protocol-version", "A2A-Version", "accept"] {
+                let mut h = c.clone();
+                h.request.headers.insert(header.into(), "x".into());
+                assert!(h.check(TargetKind::Managed).is_err(), "{interface:?} with {header}");
+            }
+            let mut fine = c.clone();
+            fine.request.headers.insert("x-gw-trace".into(), "t".into());
+            assert!(fine.check(TargetKind::Managed).is_ok());
+        }
+        // A model call may carry such headers: they mean nothing to it.
+        let mut c = cell();
+        c.request.headers.insert("mcp-name".into(), "x".into());
+        assert!(c.check(TargetKind::Managed).is_ok());
     }
 }

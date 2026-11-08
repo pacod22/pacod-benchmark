@@ -127,7 +127,8 @@
 						<option value="openai">OpenAI chat</option><option value="anthropic"
 							>Anthropic messages</option
 						><option value="gemini">Gemini</option><option value="native">Native chat</option
-						><option value="embeddings">Embeddings</option>
+						><option value="embeddings">Embeddings</option><option value="mcp">MCP tool call</option
+						><option value="a2a">A2A message</option>
 					</select>
 				</label>
 				<label

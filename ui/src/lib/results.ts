@@ -19,6 +19,7 @@ const SHORT: Record<string, string> = {
 	'request.prompt_words': 'prompt',
 	'request.max_tokens': 'answer',
 	'request.http': 'http',
+	'request.mcp_era': 'era',
 	'mock.family': 'mock',
 	'mock.delay_ms': 'delay',
 	'mock.chunk_delay_ms': 'chunk delay',
@@ -42,7 +43,10 @@ export function cellLabel(
 ): string {
 	if (cell.kind === 'baseline') {
 		const m = cell.config.mock;
-		return `baseline ${m.family} ${m.delay_ms} ms, load ${peak(cell)}`;
+		// A tool cell's baseline calls the mock's tool server or agent, not a provider.
+		const i = cell.config.request.interface;
+		const what = i === 'mcp' || i === 'a2a' ? i : m.family;
+		return `baseline ${what} ${m.delay_ms} ms, load ${peak(cell)}`;
 	}
 	const parts = Object.entries(cell.axes).map(([k, v]) => `${axisName(k)} ${value(v)}`);
 	const text = parts.length ? parts.join(', ') : 'base';

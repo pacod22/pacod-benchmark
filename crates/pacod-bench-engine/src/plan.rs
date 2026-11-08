@@ -144,7 +144,8 @@ pub fn comparison_key(cfg: &CellConfig) -> String {
 }
 
 /// What a baseline cell depends on: the mock and its profile, the request as the mock sees it,
-/// and the load. Not the mode, nor the gateway's settings.
+/// and the load. Not the mode, nor the gateway's settings, nor the MCP revision a client speaks
+/// to the gateway: the baseline of every MCP cell is the mock's modern server.
 pub fn baseline_key(cfg: &CellConfig) -> String {
     #[derive(Serialize)]
     struct B<'a> {
@@ -157,7 +158,12 @@ pub fn baseline_key(cfg: &CellConfig) -> String {
         http: pacod_gw_load::contract::HttpVersion,
         headers: &'a BTreeMap<String, String>,
         load: &'a crate::model::LoadShape,
+        /// `mcp` or `a2a` for a tool cell, whose baseline calls the mock's tool server or agent.
+        /// Left out for a model call, so that the keys of earlier baselines stay as they were.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        protocol: Option<&'static str>,
     }
+    let protocol = cfg.request.interface.is_tool().then(|| cfg.request.interface.as_str());
     sha256_hex(&B {
         family: cfg.family(),
         embeddings: cfg.request.interface == crate::model::Interface::Embeddings,
@@ -168,6 +174,7 @@ pub fn baseline_key(cfg: &CellConfig) -> String {
         http: cfg.request.http,
         headers: &cfg.request.headers,
         load: &cfg.load,
+        protocol,
     })
 }
 
@@ -263,7 +270,10 @@ pub fn expand(suite: &Suite, target: TargetKind, max_cells: u32) -> Result<Plan,
             cfg.load = cfg.load.with_peak(p);
         }
         match cfg.check(target) {
-            Ok(()) => configs.push((combo, cfg)),
+            Ok(()) => {
+                let combo = as_run(combo, &cfg);
+                configs.push((combo, cfg));
+            }
             Err(reason) => pruned.push(Pruned { axes: combo, reason }),
         }
     }
@@ -337,6 +347,27 @@ pub fn expand(suite: &Suite, target: TargetKind, max_cells: u32) -> Result<Plan,
     Ok(Plan { cells, pruned, estimate, notes })
 }
 
+/// A cell's axes as its configuration runs them, for its label: a value the checks normalised
+/// (an MCP call is never streamed) is the one that runs, and an axis whose value the cell does not
+/// have (`request.mcp_era` of an A2A cell) is left out. An axis's `null` stays: it is a value of
+/// its own (`key.max_concurrency: [null, 8]`), which the configuration leaves out when it writes.
+fn as_run(mut combo: BTreeMap<String, Value>, cfg: &CellConfig) -> BTreeMap<String, Value> {
+    let Ok(doc) = serde_json::to_value(cfg) else { return combo };
+    combo.retain(|path, value| {
+        if path == "load.target" {
+            return true;
+        }
+        match path.split('.').try_fold(&doc, |at, part| at.get(part)) {
+            Some(v) => {
+                *value = v.clone();
+                true
+            }
+            None => value.is_null(),
+        }
+    });
+    combo
+}
+
 /// An external target's suite: its mock replaced by the one the target declares (the operator
 /// put that gateway in front of the same mock), so that its cells line up with other targets'.
 /// Without a declared mock its cells are not compared with any other target's. Returns the
@@ -385,7 +416,7 @@ fn calls_of(cfg: &CellConfig) -> u64 {
         let mean = (prev + s.target) / 2.0;
         let per_s = match l.mode {
             LoadMode::Rate => mean,
-            LoadMode::Concurrency => mean * 1000.0 / cfg.mock.floor_ms(cfg.request.stream).max(1.0),
+            LoadMode::Concurrency => mean * 1000.0 / cfg.floor_ms().max(1.0),
         };
         sum += per_s * s.duration_s as f64;
         prev = s.target;
@@ -399,6 +430,8 @@ fn estimate(cells: &[PlannedCell], target: TargetKind) -> Estimate {
     let managed = target == TargetKind::Managed;
     let mut profiles = BTreeMap::new();
     let mut variants = BTreeSet::new();
+    let mut tool_variants = BTreeSet::new();
+    let (mut mcp, mut a2a) = (false, false);
     for c in cells {
         let drain = DRAIN_S.min(c.config.load.timeout_s);
         e.duration_s += c.config.load.duration_s() + drain + CELL_OVERHEAD_S;
@@ -410,11 +443,22 @@ fn estimate(cells: &[PlannedCell], target: TargetKind) -> Estimate {
                 if managed {
                     // The cell's key, made and deleted.
                     e.config_writes += 2;
-                    let profile = c.config.mock.spec();
-                    if profiles.insert(c.config.family(), profile.clone()).is_some_and(|p| p != profile) {
-                        e.config_writes += 1;
+                    let workspace = serde_json::to_string(&c.config.workspace).unwrap_or_default();
+                    match c.config.request.interface {
+                        // A tool call carries its latency in the request: no profile to write.
+                        crate::model::Interface::Mcp => mcp = true,
+                        crate::model::Interface::A2a => a2a = true,
+                        _ => {
+                            let profile = c.config.mock.spec();
+                            if profiles.insert(c.config.family(), profile.clone()).is_some_and(|p| p != profile) {
+                                e.config_writes += 1;
+                            }
+                        }
                     }
-                    variants.insert(serde_json::to_string(&c.config.workspace).unwrap_or_default());
+                    if c.config.request.interface.is_tool() {
+                        tool_variants.insert(workspace.clone());
+                    }
+                    variants.insert(workspace);
                 }
             }
         }
@@ -424,6 +468,9 @@ fn estimate(cells: &[PlannedCell], target: TargetKind) -> Estimate {
         // the teardown deletes as many.
         let setup = 1 + 2 * variants.len() as u64 + profiles.len() as u64;
         e.config_writes += 2 * setup;
+        // The tool server and the remote agent, each made, approved and deleted, and a bundle
+        // made and deleted in each workspace a tool cell uses.
+        e.config_writes += 3 * u64::from(mcp) + 3 * u64::from(a2a) + 2 * tool_variants.len() as u64;
     }
     e
 }
@@ -548,5 +595,102 @@ axes:
             .collect();
         let changes = audits.windows(2).filter(|w| w[0] != w[1]).count();
         assert_eq!(changes, 1, "{audits:?}");
+    }
+
+    const TOOLS: &str = r#"
+name: tools
+base:
+  request: { interface: mcp, prompt_words: 4 }
+  mock: { delay_ms: 100 }
+  load:
+    stages: [{ duration_s: 0, target: 10 }, { duration_s: 30, target: 10 }]
+    timeout_s: 60
+axes:
+  request.interface: [mcp, a2a]
+  request.mcp_era: [modern, legacy]
+  request.stream: [true, false]
+"#;
+
+    #[test]
+    fn tool_cells_share_baselines_by_what_reaches_the_mock() {
+        let plan = expand(&Suite::parse(TOOLS).unwrap(), TargetKind::Managed, 256).unwrap();
+        let targets: Vec<&PlannedCell> = plan.cells.iter().filter(|c| c.kind == CellKind::Target).collect();
+        // MCP: two revisions (never streamed); A2A: streamed and not (no revision).
+        assert_eq!(targets.len(), 4, "{:?}", plan.pruned);
+        assert!(plan.pruned.iter().all(|p| p.reason == "the same configuration as another cell"), "{:?}", plan.pruned);
+        let mcp: Vec<&&PlannedCell> =
+            targets.iter().filter(|c| c.config.request.interface == crate::model::Interface::Mcp).collect();
+        assert_eq!(mcp.len(), 2);
+        assert_ne!(mcp[0].comparison_key, mcp[1].comparison_key, "the client's revision is part of the cell");
+        assert_eq!(mcp[0].baseline_key, mcp[1].baseline_key, "both are measured against the mock's one server");
+        let a2a: Vec<&&PlannedCell> =
+            targets.iter().filter(|c| c.config.request.interface == crate::model::Interface::A2a).collect();
+        assert_ne!(a2a[0].baseline_key, a2a[1].baseline_key, "a streamed message is another request");
+        assert_eq!(plan.estimate.baseline_cells, 3);
+        // The axes say what runs: an A2A cell has no MCP revision, an MCP call is not streamed.
+        assert!(a2a.iter().all(|c| !c.axes.contains_key("request.mcp_era")), "{:?}", a2a[0].axes);
+        assert!(mcp.iter().all(|c| c.axes["request.stream"] == json!(false)), "{:?}", mcp[0].axes);
+        // An MCP baseline is not an OpenAI one of the same mock and load.
+        let mut openai = mcp[0].config.clone();
+        openai.request.interface = crate::model::Interface::Openai;
+        openai.request.mcp_era = None;
+        assert_ne!(baseline_key(&openai), mcp[0].baseline_key);
+        // 30 s at 10 callers against a 100 ms tool: 3000 calls a cell.
+        assert_eq!(calls_of(&mcp[0].config), 3000);
+        // Keys and the tool scene, no profile write.
+        assert_eq!(plan.estimate.config_writes, 4 * 2 + 2 * (1 + 2) + 3 + 3 + 2);
+        // A null value of an axis stays in the label.
+        let mut limited = Suite::parse(SUITE).unwrap();
+        limited.axes.insert("key.max_concurrency".into(), vec![Value::Null, json!(8)]);
+        let limited = expand(&limited, TargetKind::Managed, 256).unwrap();
+        let limits: BTreeSet<String> = limited
+            .cells
+            .iter()
+            .filter(|c| c.kind == CellKind::Target)
+            .map(|c| c.axes["key.max_concurrency"].to_string())
+            .collect();
+        assert_eq!(limits, BTreeSet::from(["null".to_owned(), "8".to_owned()]));
+    }
+
+    #[test]
+    fn tool_cells_are_refused_on_an_external_target() {
+        let e = expand(&Suite::parse(TOOLS).unwrap(), TargetKind::External, 256).unwrap_err();
+        assert_eq!(e, "no combination of the axes can run");
+    }
+
+    /// Keys of cells written before the benchmark had tool interfaces: a field added to the
+    /// configuration, or to the baseline's, must leave them as they were, or every earlier result
+    /// stops lining up with today's.
+    #[test]
+    fn the_keys_of_earlier_configurations_do_not_change() {
+        let cases = [
+            (
+                "name: a\nbase:\n  request: { interface: openai, mode: managed }\n  load: { stages: [{ duration_s: 0, target: 10 }, { duration_s: 30, target: 10 }], warmup_s: 5 }\n",
+                "9fdac1ec7c9435bfafbc05ca2070c4e3f836d58ed7a171eacde2584ae2a2eb89",
+                "01ed804be272bba875fbc498ef276570abab4283109b6693aee41b8bbfc02d0b",
+            ),
+            (
+                "name: b\nbase:\n  request: { interface: embeddings }\n  load: { stages: [{ duration_s: 30, target: 4 }] }\n",
+                "e10b1c9736e6e7df3eac3c57b215400f77b52f6e8c4801232102cf21a4ab3df4",
+                "1e543c31b0de41ec334502f210e31352b23f0fcdc69d30f61e8cdb39b33b3b3d",
+            ),
+            (
+                "name: c\nbase:\n  request: { interface: gemini, mode: proxy, stream: false, http: \"2\" }\n  mock: { family: gemini, delay_ms: 50, chunk_delay_ms: 5, chunks: 4 }\n  load: { mode: rate, max_in_flight: 20, stages: [{ duration_s: 20, target: 5 }], timeout_s: 30, max_calls: 500 }\n",
+                "3c181d0aa39d9bda25bfdc451d33ecec44588332a7d5a2800203f17f8a23a900",
+                "97d28acacbbc966f2e85f14ddea31bb3cd2de4665a86c4dddfb1085ae652db25",
+            ),
+            (
+                "name: d\nbase:\n  request: { interface: anthropic, mode: managed, prompt_words: 12, max_tokens: 32, headers: { x-gw-template: t1 } }\n  mock: { family: anthropic }\n  workspace: { cache: enforce, audit: \"on\", responses_store: \"on\", on_spool_full: fail_closed }\n  key: { usage_policy: estimate, max_concurrency: 8 }\n  load: { stages: [{ duration_s: 10, target: 2 }] }\n",
+                "86dabf1ff3a22c66645991ad8762a9f4748621acaca951008efdbdf88c5f8650",
+                "5e2e4b252fc870448fead03187e414c204345ae575b9cc08ef51bdbe47b95ee9",
+            ),
+        ];
+        for (text, comparison, baseline) in cases {
+            let suite = Suite::parse(text).unwrap();
+            let mut cfg = suite.base.clone();
+            cfg.check(TargetKind::Managed).unwrap();
+            assert_eq!(comparison_key(&cfg), comparison, "suite {}: comparison key", suite.name);
+            assert_eq!(baseline_key(&cfg), baseline, "suite {}: baseline key", suite.name);
+        }
     }
 }

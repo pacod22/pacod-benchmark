@@ -50,7 +50,7 @@ Secrets come from the variable, or from the file `<NAME>_FILE` names; both set i
 | `BENCH_GW_ADMIN_URL` | The management API of the gateway the benchmark manages (`http://pacod-gw-admin:8081`); none: no managed gateway |
 | `BENCH_GW_ADMIN_TOKEN` | A platform-admin token of that gateway (section 3) |
 | `BENCH_GW_NAME` | The managed gateway's name among the targets. Default `gateway` |
-| `BENCH_LOAD_MOCK_URL` | The mock as that gateway reaches it (`http://gw-load-mock:9000`); it must be in the gateway's `PGW_EGRESS_ALLOW_PRIVATE` |
+| `BENCH_LOAD_MOCK_URL` | The mock as that gateway reaches it (`http://gw-load-mock:9000`); it must be in the gateway's `PGW_EGRESS_ALLOW_PRIVATE`, and for `mcp` and `a2a` cells in its `PGW_TOOL_EGRESS_ALLOW_PRIVATE` too (section 4) |
 | `BENCH_GW_DATA_PLANE` | The data plane as the agents reach it; none: each agent's own target |
 | `BENCH_GW_DECLARED` | What only you know about that deployment, as a JSON object: `{"layout": "scale", "arch": "amd64", "cpus": 16}` |
 | `BENCH_GW_TARGETS` | A TOML file of further managed gateways (section 4) |
@@ -152,6 +152,17 @@ arch = "amd64"
 cpus = 16
 ```
 
+**Tools and agents** (`mcp` and `a2a` cells, [suite-format.md](suite-format.md) section 2) need
+a managed pacod-gw with tools and agents (its runbook, section 21) and its mock of the same
+version, which serves a tool server at `/mcp` and an A2A agent at `/a2a`. Each run registers
+them in its scratch organisation, approves the tool `wait` and the agent's card by the hashes
+the gateway's probes saw, grants them through a bundle, and deletes them with the scene. The
+gateway reaches tool servers and remote agents through its own egress list,
+`PGW_TOOL_EGRESS_ALLOW_PRIVATE`, apart from the providers' `PGW_EGRESS_ALLOW_PRIVATE`: it must
+list the mock's host (`gw-load-mock`). pacod-gw's development stack lists `gw-mock,gw-load-mock`
+by default, and pacod-demo sets it; another installation sets it on its gateway (Helm
+`core.toolEgressAllowPrivate`) and restarts it.
+
 **An external target behind the same mock.** Its cells line up with a managed gateway's only
 when it sits in front of the same mock with the same profile: point its upstream at
 `http://<mock>:9000/x-mock/delay=200,chunk_delay=20,chunks=20/v1` and declare that profile with
@@ -184,6 +195,11 @@ removed; a name in both `BENCH_AGENTS` and the UI stops the start until one is r
 | A pacod-gw stack | Its `gw-load-agent` (`docker-compose.load.yml`), with the stack's `TESTER_LOAD_TOKEN` |
 | Another machine | pacod-gw's `deploy/load-agent/`, aimed at the gateway's public data plane |
 | Kubernetes | pacod-gw's Helm chart, `loadAgent.enabled` |
+
+**Agents for tools and agents.** MCP and A2A answer most errors with HTTP 200 and a JSON-RPC
+error. An agent counts those as failures (`errors.rpc`) only if it says so in `/v1/info`
+(`features: ["jsonrpc"]`, pacod-gw's load agent with tools and agents). A run with `mcp` or `a2a`
+cells refuses any other agent before it sets anything up.
 
 **Behaviour or capacity.** An agent on the gateway's machine takes CPU from the gateway, and
 Docker's network adds time: its figures show how the gateway behaves, not what it can take. A run
@@ -269,4 +285,9 @@ taken down first. `pacod-bench plan --suite <file>` prints the cells and the est
 | Baselines skipped | `BENCH_BASELINE_MOCK_URL` is not set, or the agents cannot reach that mock |
 | The UI's forms answer "Cross-site POST form submissions are forbidden" | `PROTOCOL_HEADER` is not set, or the proxy does not send `X-Forwarded-Proto` |
 | "pacod-id's copy of the roles is not current" (503) | The API has not reached pacod-id's feed for a minute (`BENCH_ID_MAX_STALENESS`) |
+| The run stops with "the gateway answered 422 to POST /orgs/…/tool-servers: url: …" (or `remote-agents`, `card_url`) | The mock is not in the gateway's `PGW_TOOL_EGRESS_ALLOW_PRIVATE` (section 4); the message names the list |
+| "the gateway has no tool servers" or "… no remote agents", or a 503 "this gateway calls no tool servers" | The gateway predates tools and agents, or runs without them: `mcp` and `a2a` cells cannot run there |
+| "the mock's tool server … lists no tool wait" | The mock predates pacod-gw's tools and agents: rebuild it (`make images PACOD_GW_SRC=…`) |
+| "agent … does not count JSON-RPC errors" | The agent predates the feature `jsonrpc` (section 5): update it |
+| A tool cell fails before its load with "JSON-RPC error -32602: unknown tool" | The tool is held (its definition changed since the run approved it) or not granted; the flag `rpc_errors` says the same of calls during the load |
 | Leftovers on a run | Objects the run made could not be deleted; an admin cleans them up (the run's page, or the Runs page; `POST /api/v1/leftovers/clean`) |

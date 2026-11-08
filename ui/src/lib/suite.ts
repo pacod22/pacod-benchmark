@@ -26,8 +26,15 @@ export const AXES: AxisChoice[] = [
 		path: 'request.interface',
 		label: 'Interface',
 		kind: 'enum',
-		options: ['openai', 'anthropic', 'gemini', 'native', 'embeddings'],
-		hint: 'The API the calls are made in. With another mock family than its own, managed mode translates.'
+		options: ['openai', 'anthropic', 'gemini', 'native', 'embeddings', 'mcp', 'a2a'],
+		hint: "The API the calls are made in. With another mock family than its own, managed mode translates. mcp and a2a call the gateway's tool server and remote agent."
+	},
+	{
+		path: 'request.mcp_era',
+		label: 'MCP revision',
+		kind: 'enum',
+		options: ['modern', 'legacy'],
+		hint: 'MCP only: the client speaks 2026-07-28 (modern) or 2025-11-25 (legacy).'
 	},
 	{
 		path: 'request.stream',

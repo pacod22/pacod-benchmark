@@ -49,6 +49,9 @@ pub async fn spawn_agent(target: &str) -> String {
 /// Tokens: one that contains `refused` is refused (401) everywhere; one that contains `viewer`
 /// is valid but no platform admin's (`/session` says so, every other call answers 403); any other
 /// is a platform admin's.
+///
+/// A tool server's probe sees the mock's tools `echo` and `wait`, with the hashes
+/// `hash-echo` and `hash-wait`; a remote agent's sees a card of hash `hash-card`.
 #[derive(Default)]
 pub struct FakeGw {
     pub calls: Mutex<Vec<(String, String, Value)>>,
@@ -152,6 +155,22 @@ async fn handle(State(f): State<Arc<FakeGw>>, req: Request) -> Response {
         }
         (&Method::POST, ["orgs", _, "workspaces", _, "keys"]) => {
             (StatusCode::CREATED, json!({ "id": id(), "secret": "pgw_k_secret" }))
+        }
+        // As the gateway answers (crates/pacod-gw-core/src/mgmt/resources/{tools,a2a}.rs there).
+        (&Method::POST, ["orgs", _, "tool-servers", _, "probe"])
+        | (&Method::POST, ["orgs", _, "tool-servers", _, "tools", _, "approve"]) => {
+            let tool =
+                |name: &str| json!({ "tool": name, "status": "new", "seen": { "hash": format!("hash-{name}") } });
+            let probe = json!({ "ok": true, "problem": "", "version": "2026-07-28", "tools": 2 });
+            (StatusCode::OK, json!({ "probe": probe, "tools": [tool("echo"), tool("wait")] }))
+        }
+        (&Method::POST, ["orgs", _, "remote-agents", _, "probe"])
+        | (&Method::POST, ["orgs", _, "remote-agents", _, "card", "approve"]) => {
+            let approved = segments.last() == Some(&"approve");
+            let probe = json!({ "ok": true, "problem": "", "version": "1.0", "tools": 0 });
+            let seen = json!({ "hash": "hash-card", "interface_url": "http://gw-load-mock:9000/a2a" });
+            let status = if approved { "approved" } else { "new" };
+            (StatusCode::OK, json!({ "probe": probe, "status": status, "seen": seen }))
         }
         (&Method::POST, ["benchmark-reports"]) => {
             // As the gateway answers (crates/pacod-gw-core/src/mgmt/benchmarks.rs there).

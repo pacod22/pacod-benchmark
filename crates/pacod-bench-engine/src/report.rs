@@ -53,6 +53,7 @@ fn short(path: &str) -> &str {
         "request.prompt_words" => "prompt",
         "request.max_tokens" => "answer",
         "request.http" => "http",
+        "request.mcp_era" => "era",
         "mock.family" => "mock",
         "mock.delay_ms" => "delay",
         "mock.chunk_delay_ms" => "chunk delay",
@@ -72,7 +73,10 @@ pub fn label(c: &CellResult) -> String {
     let rep = if c.rep > 0 { format!(" (#{})", c.rep + 1) } else { String::new() };
     if c.kind == CellKind::Baseline {
         let m = &c.config.mock;
-        return format!("baseline {} {} ms, load {}", m.family, m.delay_ms, c.config.load.peak());
+        // A tool cell's baseline calls the mock's tool server or agent, not a provider.
+        let what =
+            if c.config.request.interface.is_tool() { c.config.request.interface.as_str() } else { m.family.as_str() };
+        return format!("baseline {what} {} ms, load {}", m.delay_ms, c.config.load.peak());
     }
     let axes: Vec<String> = c
         .axes
