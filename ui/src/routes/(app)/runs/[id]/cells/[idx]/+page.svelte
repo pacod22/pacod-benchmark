@@ -4,6 +4,8 @@
 	import Figures from '#lib/components/Figures.svelte';
 	import Notice from '#lib/components/Notice.svelte';
 	import PageHeader from '#lib/components/PageHeader.svelte';
+	import PrintButton from '#lib/components/PrintButton.svelte';
+	import { pdfName } from '#lib/print-name.ts';
 	import { deltaMs, ms, n, pct } from '#lib/format.ts';
 	import { cellLabel, liveCharts } from '#lib/results.ts';
 	import type { PageProps } from './$types';
@@ -68,7 +70,9 @@
 			{ label: data.run.label || data.run.id.slice(-8), href: `/runs/${data.run.id}` }
 		]}
 	>
-		{#snippet actions()}<Badge value={c.status} />{/snippet}
+		{#snippet actions()}<Badge value={c.status} /><PrintButton
+				filename={pdfName(data.run.id, 'cell', c.idx + 1)}
+			/>{/snippet}
 	</PageHeader>
 	{#if r?.error}<Notice tone="error">{r.error}</Notice>{/if}
 	{#if s}<Figures {figures} />{/if}
@@ -168,6 +172,28 @@
 		grid-template-columns: repeat(auto-fit, minmax(22rem, 1fr));
 		gap: var(--space-5);
 		align-items: start;
+	}
+
+	/*
+	 * On paper (lib/print.ts): two charts to a row, whatever the width of the screen; the
+	 * configuration and the agents' table one under the other, so the table keeps its width.
+	 */
+	@media print {
+		.charts {
+			grid-template-columns: 1fr 1fr;
+		}
+
+		.grid {
+			grid-template-columns: minmax(0, 1fr);
+		}
+	}
+
+	:global(html.printing) .charts {
+		grid-template-columns: 1fr 1fr;
+	}
+
+	:global(html.printing) .grid {
+		grid-template-columns: minmax(0, 1fr);
 	}
 
 	figure {

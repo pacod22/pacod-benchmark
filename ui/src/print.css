@@ -1,0 +1,81 @@
+/*
+ * Pages of results on paper, which is how they become a PDF (lib/print.ts). This file is the
+ * benchmark's own, beside the copy of pacod-gw's app.css. The shell, the charts and the pages
+ * add their own print rules in their <style>, because a scoped rule outweighs a rule here.
+ *
+ * html.printing is set while the print button lays the page out; @media print, while the
+ * browser prints.
+ */
+
+@page {
+	size: A4;
+	margin: 14mm;
+}
+
+.print-only {
+	display: none;
+}
+
+@media print {
+	/* The tokens are light-dark(…): a light scheme makes every colour the light one. */
+	:root,
+	:root[data-theme] {
+		color-scheme: light !important;
+	}
+
+	html,
+	body {
+		background: #fff;
+	}
+
+	.print-only {
+		display: block;
+	}
+
+	/* Actions have no meaning on paper. Only these are hidden: the charts' legends are buttons. */
+	.no-print,
+	main form {
+		display: none !important;
+	}
+
+	.card {
+		box-shadow: none;
+	}
+
+	h1,
+	h2 {
+		break-after: avoid;
+	}
+
+	/*
+	 * A chart or a row is never cut in two. A card may be: kept whole, a card nearly a page
+	 * long would leave the page before it mostly blank.
+	 */
+	figure,
+	tr {
+		break-inside: avoid;
+	}
+
+	/* A table is not cut off at the paper's edge; it gets smaller instead. */
+	.table-wrap {
+		overflow: visible;
+	}
+
+	table {
+		font-size: 8.5pt;
+	}
+
+	th,
+	td {
+		padding: 0.3rem 0.45rem;
+	}
+
+	a {
+		color: inherit;
+	}
+
+	.badge {
+		-webkit-print-color-adjust: exact;
+		print-color-adjust: exact;
+	}
+}

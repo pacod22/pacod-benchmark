@@ -297,6 +297,10 @@ A finished run's report (`pacod-bench-report/1`, pacod-gw's `crates/pacod-gw-ben
   report once per digest, so a published report uploaded again is the same report.
 - `pacod-bench validate report.json` checks a file as the gateway does.
 
+**Download as PDF**, on a finished run, a cell and a comparison, opens the browser's print
+dialogue: choose Save as PDF. The PDF is the page on paper, in the light theme, for people to
+read. It is not a report: the gateway does not take it.
+
 A report is at most 1 MiB: the seconds of long runs are thinned out (`series_downsampled`), the
 figures and histograms never.
 

@@ -99,6 +99,10 @@ it on to the browser.
 The UI reads the API's answers through hand-written types (`ui/src/lib/types.ts`), which follow
 the Rust types; a change to those changes them.
 
+The pages of a run, a cell and a comparison print to PDF in the reader's browser
+(`ui/src/lib/print.ts`, `ui/src/print.css`). No route serves a PDF: the portable report stays the
+JSON one, so a run still has one report.
+
 ## 5. Data
 
 | Table | What |

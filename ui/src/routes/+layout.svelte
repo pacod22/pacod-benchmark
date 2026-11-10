@@ -5,6 +5,7 @@
 	import '@pacod/ui/tokens.css';
 	import '@pacod/ui/console.css';
 	import '../app.css';
+	import '../print.css';
 	import favicon from '#lib/assets/favicon.svg';
 	import type { LayoutProps } from './$types';
 

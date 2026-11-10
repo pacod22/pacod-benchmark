@@ -388,4 +388,43 @@
 			display: inline-grid;
 		}
 	}
+
+	/*
+	 * On paper, and while the print button lays the page out (lib/print.ts): the content alone,
+	 * at the printable width of A4 (210 mm less two margins of 14 mm).
+	 */
+	@media print {
+		.skip,
+		.scrim,
+		.sidebar,
+		.topbar {
+			display: none;
+		}
+
+		.shell {
+			display: block;
+			min-height: 0;
+		}
+
+		main {
+			max-width: none;
+			padding: 0;
+		}
+	}
+
+	:global(html.printing) .skip,
+	:global(html.printing) .scrim,
+	:global(html.printing) .sidebar,
+	:global(html.printing) .topbar {
+		display: none;
+	}
+
+	:global(html.printing) .shell {
+		display: block;
+	}
+
+	:global(html.printing) main {
+		max-width: 182mm;
+		padding: 0;
+	}
 </style>

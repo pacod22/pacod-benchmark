@@ -8,6 +8,8 @@
 	import Figures from '#lib/components/Figures.svelte';
 	import Notice from '#lib/components/Notice.svelte';
 	import PageHeader from '#lib/components/PageHeader.svelte';
+	import PrintButton from '#lib/components/PrintButton.svelte';
+	import { pdfName } from '#lib/print-name.ts';
 	import { dateTime, deltaMs, duration, ms, n, pct } from '#lib/format.ts';
 	import {
 		cellLabel,
@@ -139,6 +141,7 @@
 	>
 		{#snippet actions()}
 			<Badge value={status ?? run.status} />
+			{#if finished}<PrintButton filename={pdfName(run.id)} />{/if}
 			{#if !finished && can('bench.runs.start')}
 				<form method="POST" action="?/cancel" use:enhance>
 					<button class="btn btn-danger" type="submit">Cancel</button>
@@ -333,7 +336,7 @@
 	</section>
 
 	{#if finished && (can('bench.runs.start') || can('bench.targets.manage'))}
-		<section class="card stack">
+		<section class="card stack no-print">
 			<h2>Again, or away</h2>
 			<p class="muted small">
 				Again: the same suite as this run had it, on the same target, with the same agents, under
@@ -371,17 +374,19 @@
 	{/if}
 
 	{#if finished}
-		<section class="card stack">
+		<section class="card stack no-print">
 			<h2>Report</h2>
 			<p class="muted">
 				The run as a portable report (pacod-bench-report/1): published to pacod-gw, it shows in the
 				gateway's console under Platform → Testing → Benchmarks; downloaded, it can be uploaded
-				there from any other machine.
+				there from any other machine. The PDF is this page on paper, for people to read; it cannot
+				be uploaded.
 			</p>
 			<div class="row">
 				<a class="btn" href="/runs/{run.id}/report.json" download
-					><Download size={15} /> Download the report</a
+					><Download size={15} /> Download the report (JSON)</a
 				>
+				<PrintButton filename={pdfName(run.id)} />
 				{#if can('bench.reports.publish') && data.me.publish}
 					<form method="POST" action="?/publish" use:enhance>
 						<button class="btn btn-primary" type="submit">Publish to pacod-gw</button>
@@ -418,6 +423,17 @@
 		display: grid;
 		grid-template-columns: repeat(auto-fit, minmax(22rem, 1fr));
 		gap: var(--space-5);
+	}
+
+	/* Two charts to a row on paper, whatever the width of the screen (lib/print.ts). */
+	@media print {
+		.charts {
+			grid-template-columns: 1fr 1fr;
+		}
+	}
+
+	:global(html.printing) .charts {
+		grid-template-columns: 1fr 1fr;
 	}
 
 	figure {

@@ -3,6 +3,8 @@
 	import Badge from '#lib/components/Badge.svelte';
 	import Notice from '#lib/components/Notice.svelte';
 	import PageHeader from '#lib/components/PageHeader.svelte';
+	import PrintButton from '#lib/components/PrintButton.svelte';
+	import { pdfName } from '#lib/print-name.ts';
 	import { align, fingerprint, shared } from '#lib/compare.ts';
 	import { dateTime, deltaMs, ms, n } from '#lib/format.ts';
 	import type { PageProps } from './$types';
@@ -43,8 +45,22 @@
 	<PageHeader
 		title="Compare runs"
 		description="Runs side by side: only cells that ran the same configuration share a row. What differs between the deployments is listed first."
-	/>
+	>
+		{#snippet actions()}
+			{#if compared.length >= 2}<PrintButton
+					filename={pdfName('compare', ...compared.map((r) => r.run.id.slice(-8)))}
+				/>{/if}
+		{/snippet}
+	</PageHeader>
 	{#if data.problem}<Notice tone="error">{data.problem}</Notice>{/if}
+	{#if compared.length >= 2}
+		<!-- On paper the picker is hidden; this says which runs the page compares. -->
+		<p class="print-only">
+			Compared: {compared
+				.map((r, i) => `${names[i]} (ended ${dateTime(r.run.finished_at)})`)
+				.join('; ')}.
+		</p>
+	{/if}
 
 	<form class="card stack" method="GET">
 		<h2>Runs</h2>
@@ -185,6 +201,17 @@
 		display: grid;
 		grid-template-columns: repeat(auto-fit, minmax(22rem, 1fr));
 		gap: var(--space-5);
+	}
+
+	/* Two charts to a row on paper, whatever the width of the screen (lib/print.ts). */
+	@media print {
+		.charts {
+			grid-template-columns: 1fr 1fr;
+		}
+	}
+
+	:global(html.printing) .charts {
+		grid-template-columns: 1fr 1fr;
 	}
 
 	figure {

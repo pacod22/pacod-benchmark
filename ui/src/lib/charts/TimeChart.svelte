@@ -1,4 +1,4 @@
-<!-- Copied from pacod-gw ui/src/lib/components/TimeChart.svelte (commit c8548ae): the console's look. Keep in step by hand; no dependency on pacod-gw. -->
+<!-- Copied from pacod-gw ui/src/lib/components/TimeChart.svelte (commit c8548ae): the console's look. Keep in step by hand; no dependency on pacod-gw. The benchmark adds the print rules at the end of the style. -->
 <script lang="ts">
 	/**
 	 * Measures over time, drawn with Chart.js: stacked columns of groups, or lines with
@@ -272,5 +272,18 @@
 	.plot {
 		position: relative;
 		min-width: 0;
+	}
+
+	/* On paper the legend cannot scroll: every series is listed. */
+	@media print {
+		.legend {
+			max-height: none;
+			overflow: visible;
+		}
+
+		.swatch {
+			-webkit-print-color-adjust: exact;
+			print-color-adjust: exact;
+		}
 	}
 </style>
