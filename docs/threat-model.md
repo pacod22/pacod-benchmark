@@ -24,9 +24,9 @@ the admin's delegated session). So:
   tool cells in them (each pointed at the mock, approved by the hash the gateway saw), and
   rewrite the URLs of the benchmark's mock providers (`bench-load-mock-*`);
 - a holder of `bench.targets.manage` can aim the agents at any URL with a key they paste, and
-  point a gateway added through the UI at another mock or data plane: the benchmark's mock
-  providers on that gateway, and the cells' scratch keys, follow; the admin token does not
-  (section 2.1);
+  point a gateway added through the UI at another mock or data plane, and its baselines at
+  another mock: the benchmark's mock providers on that gateway, the cells' scratch keys and the
+  baselines' load follow; the admin token does not (section 2.1);
 - whoever takes over `bench-api` holds the gateway's platform admin.
 
 A schedule starts runs with its creator's authority, also when nobody is signed in: the
@@ -89,6 +89,10 @@ providers, and nothing else) would shrink this; pacod-gw has none yet.
   by name when it starts, and keeps where they stood.
 - The API talks to agents in plain HTTP; the token and the keys cross that link. Agents on other
   machines need a private network or a VPN.
+- A gateway on another machine behind pacod-gw's `docker-compose.bench.yml` answers the
+  management API and its mock in plain HTTP on a private address, for the addresses in its
+  `PGW_ADMIN_ALLOW_CIDRS`: the admin token and each cell's key cross that link too. Its Caddy
+  joins pacod-admin-net there, as a client of the management API.
 - An agent in the stack reaches only the gateway's data plane and the mock, not the management
   API or the databases (pacod-gw's `docker-compose.load.yml`).
 

@@ -292,7 +292,7 @@
 						series={overhead.series}
 						format={ms}
 						height={240}
-						emptyText="No baseline ran: set BENCH_BASELINE_MOCK_URL."
+						emptyText="No baseline ran: name the mock as the agents reach it with the target, or in the settings (BENCH_BASELINE_MOCK_URL)."
 					/>
 				</figure>
 			</div>

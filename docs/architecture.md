@@ -74,7 +74,8 @@ end), pacod-id (`identity.rs`), the reports (`reports.rs`) and the command line
    listed as left over. A cancel goes the same way.
 
 Baseline cells run first: the same request and load from the same agents to
-`BENCH_BASELINE_MOCK_URL/x-mock/<profile>`, without any gateway; a tool cell's to the mock's
+`<mock>/x-mock/<profile>`, without any gateway, where `<mock>` is the target's mock as the agents
+reach it (`baseline_mock_url`), or else `BENCH_BASELINE_MOCK_URL`; a tool cell's to the mock's
 tool server (`/mcp`, 2026-07-28) or agent (`/a2a`), its latency in the request. Tool cells need
 agents with the feature `jsonrpc`, which count a JSON-RPC error answered with 200 as a failure.
 

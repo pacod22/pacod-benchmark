@@ -41,6 +41,7 @@
 			name: t.name,
 			admin_url: t.definition.admin_url ?? '',
 			mock_url: t.definition.mock_url ?? '',
+			baseline_mock_url: t.definition.baseline_mock_url ?? '',
 			data_plane: t.definition.data_plane ?? '',
 			console_url: t.definition.console_url ?? ''
 		}
@@ -53,6 +54,7 @@
 			model: t.definition.model ?? '',
 			provider: t.definition.provider ?? '',
 			upstream: t.definition.upstream ?? '',
+			baseline_mock_url: t.definition.baseline_mock_url ?? '',
 			...(t.definition.paid ? { paid: 'on' } : {})
 		}
 	);
@@ -88,6 +90,8 @@
 					<dd class="mono">{t.definition.admin_url}</dd>
 					<dt>Mock, as the gateway reaches it</dt>
 					<dd class="mono">{t.definition.mock_url}</dd>
+					<dt>Mock, as the agents reach it (baselines)</dt>
+					<dd class="mono">{t.definition.baseline_mock_url ?? 'the settings’'}</dd>
 					<dt>Data plane, as the agents reach it</dt>
 					<dd class="mono">{t.definition.data_plane ?? "each agent's own target"}</dd>
 					{#if t.source === 'api'}
@@ -126,6 +130,10 @@
 							? `${t.definition.mock.family}, ${t.definition.mock.delay_ms} ms, ${t.definition.mock.chunks} chunks of ${t.definition.mock.chunk_delay_ms} ms`
 							: 'not declared: its cells are compared with no other target’s'}
 					</dd>
+					{#if t.definition.mock}
+						<dt>That mock, as the agents reach it (baselines)</dt>
+						<dd class="mono">{t.definition.baseline_mock_url ?? 'the settings’'}</dd>
+					{/if}
 				{/if}
 			</dl>
 		</section>

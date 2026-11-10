@@ -66,6 +66,7 @@ cargo run -p pacod-bench -- validate report.json
 | Docker Compose, in the full stack | pacod-demo includes the app file next to the other products, with the gateway's own load agent and mock; the agent shares the gateway's machine, so the figures show behaviour |
 | A native binary | The command line (`scripts/build-binaries.sh`): Linux (static), macOS |
 | Load agents anywhere | pacod-gw's `deploy/load-agent/` on another machine, or its Helm chart's `loadAgent` |
+| The gateways on another machine | pacod-gw's production stack there with its load and benchmark overlays (`make up LOAD_TEST=1 BENCH=1`): its management API, mock and data plane on one private address ([runbook](docs/runbook.md), section 4) |
 
 A Helm chart of its own is planned.
 

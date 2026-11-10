@@ -39,6 +39,14 @@
 			{disabled}
 		/></label
 	>
+	<label class="wide"
+		>The same mock, as the agents reach it (for the baselines)<input
+			name="baseline_mock_url"
+			value={values.baseline_mock_url ?? ''}
+			placeholder="the settings' (BENCH_BASELINE_MOCK_URL); on another machine, e.g. http://10.0.0.2:9000"
+			{disabled}
+		/></label
+	>
 	<label
 		>Data plane, as the agents reach it<input
 			name="data_plane"

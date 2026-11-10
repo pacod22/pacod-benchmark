@@ -78,7 +78,11 @@
 						name="baseline_mock_url"
 						value={s.overrides.baseline_mock_url ?? ''}
 						placeholder={s.environment.baseline_mock_url ?? 'none: the baseline cells are skipped'}
-					/></label
+					/>
+					<span class="muted small"
+						>For targets that name none of their own: a gateway on another machine names its mock
+						there</span
+					></label
 				>
 
 				<h2>Agents a run uses when it names none</h2>

@@ -97,6 +97,13 @@
 				/></label
 			>
 			<label>Chunks<input name="mock_chunks" type="number" min="1" value={m.chunks} /></label>
+			<label class="wide"
+				>That mock, as the agents reach it (for the baselines)<input
+					name="baseline_mock_url"
+					value={values.baseline_mock_url ?? ''}
+					placeholder="the settings' (BENCH_BASELINE_MOCK_URL)"
+				/></label
+			>
 		</div>
 	{/if}
 </fieldset>

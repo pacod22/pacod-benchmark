@@ -33,6 +33,7 @@ export function gatewayDefinition(form: FormData) {
 	return {
 		admin_url: text(form, 'admin_url'),
 		mock_url: text(form, 'mock_url'),
+		baseline_mock_url: text(form, 'baseline_mock_url'),
 		data_plane: text(form, 'data_plane'),
 		console_url: text(form, 'console_url')
 	};
@@ -58,6 +59,8 @@ export function externalDefinition(form: FormData): Record<string, unknown> {
 			chunk_delay_ms: num(form, 'mock_chunk_delay_ms'),
 			chunks: num(form, 'mock_chunks')
 		};
+		// Where the agents reach that mock belongs to it: no declared mock, no address of one.
+		definition.baseline_mock_url = text(form, 'baseline_mock_url');
 	}
 	return definition;
 }

@@ -82,6 +82,7 @@ impl Env {
                 admin_url: admin.clone(),
                 token: "pidt_test".into(),
                 mock_url: "http://gw-load-mock:9000".into(),
+                baseline_mock_url: None,
                 data_plane: None,
                 declared: json!({ "layout": "single" }),
             }],
@@ -314,6 +315,26 @@ async fn an_external_target_needs_its_key_and_an_acknowledgement_of_the_cost() {
     // The plan notes that the target declares no mock.
     let (_, plan) = env.post("/plan", json!({ "suite": { "yaml": SUITE }, "target_id": tid })).await;
     assert!(plan["notes"].to_string().contains("mock_undeclared"), "{plan}");
+
+    // Behind a mock on another machine: that mock as the agents reach it, checked like any address.
+    let remote = |baseline: &str| {
+        json!({
+            "name": "lite elsewhere",
+            "product": "pacod_gw_lite",
+            "definition": {
+                "base_url": "http://10.0.0.10:8080",
+                "model": "openai/gpt-mock",
+                "mock": { "family": "openai", "delay_ms": 200, "chunk_delay_ms": 20, "chunks": 20 },
+                "baseline_mock_url": baseline,
+            },
+        })
+    };
+    let (status, e) = env.post("/targets", remote("ftp://10.0.0.10:9000")).await;
+    assert_eq!(status, 422);
+    assert!(e["error"]["message"].as_str().unwrap().contains("definition.baseline_mock_url"), "{e}");
+    let (status, t) = env.post("/targets", remote("http://10.0.0.10:8088/load-mock/")).await;
+    assert_eq!(status, 201, "{t}");
+    assert_eq!(t["definition"]["baseline_mock_url"], "http://10.0.0.10:8088/load-mock");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -476,6 +497,11 @@ async fn a_gateway_in_use_is_neither_removed_nor_moved() {
     other_mock.as_object_mut().unwrap().remove("token");
     let (status, _) = env.put(&format!("/targets/{id}"), other_mock).await;
     assert_eq!(status, 409, "the mock changes under no queued or going run");
+    let mut other_baseline = gateway("eu", &env.admin, TOKEN);
+    other_baseline["definition"]["baseline_mock_url"] = json!("http://10.0.0.2:9000");
+    other_baseline.as_object_mut().unwrap().remove("token");
+    let (status, _) = env.put(&format!("/targets/{id}"), other_baseline).await;
+    assert_eq!(status, 409, "nor the mock its baselines call");
     let mut declared = gateway("eu", &env.admin, TOKEN);
     declared["declared"] = json!({ "layout": "scale" });
     declared.as_object_mut().unwrap().remove("token");
@@ -492,6 +518,56 @@ async fn a_gateway_in_use_is_neither_removed_nor_moved() {
     assert_eq!(status, 422, "a gateway of the configuration is removed there");
     let (status, _) = env.post("/targets", gateway("gateway", &env.admin, TOKEN)).await;
     assert_eq!(status, 409, "names are unique across the configuration and the UI");
+}
+
+/// The baseline cells of a finished run, by status.
+fn baselines(page: &Value) -> Vec<String> {
+    page["cells"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|c| c["kind"] == "baseline")
+        .map(|c| c["status"].as_str().unwrap_or("").to_owned())
+        .collect()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_gateway_on_another_machine_names_the_mock_its_baselines_call() {
+    // The settings name no mock: a target without one of its own runs no baseline.
+    let env = Env::with(|c| c.baseline_mock_url = None).await;
+    let (status, run) = env.post("/runs", json!({ "suite": { "yaml": SUITE }, "target_id": "cfg-gateway" })).await;
+    assert_eq!(status, 201, "{run}");
+    let page = env.until_ended(run["id"].as_str().unwrap(), Duration::from_secs(120)).await;
+    assert_eq!(page["run"]["status"], "finished", "{}", page["run"]["error"]);
+    assert_eq!(baselines(&page), ["skipped", "skipped"]);
+
+    let mut bad = gateway("remote", &env.admin, TOKEN);
+    bad["definition"]["baseline_mock_url"] = json!("ftp://10.0.0.2:9000");
+    let (status, e) = env.post("/targets", bad).await;
+    assert_eq!(status, 422);
+    assert!(e["error"]["message"].as_str().unwrap().contains("definition.baseline_mock_url"), "{e}");
+
+    // The gateway reaches its mock under one name, the agents under another.
+    let mock = env._mock.base_url();
+    let mut remote = gateway("remote", &env.admin, TOKEN);
+    remote["definition"]["baseline_mock_url"] = json!(format!("{mock}/"));
+    let (status, t) = env.post("/targets", remote).await;
+    assert_eq!(status, 201, "{t}");
+    assert_eq!(t["definition"]["baseline_mock_url"], mock.as_str(), "without its trailing slash");
+    assert_eq!(t["definition"]["mock_url"], "http://gw-load-mock:9000");
+    let (status, run) = env.post("/runs", json!({ "suite": { "yaml": SUITE }, "target_id": t["id"] })).await;
+    assert_eq!(status, 201, "{run}");
+    let page = env.until_ended(run["id"].as_str().unwrap(), Duration::from_secs(120)).await;
+    assert_eq!(page["run"]["status"], "finished", "{}", page["run"]["error"]);
+    assert_eq!(baselines(&page), ["done", "done"], "the target's own mock, with none in the settings");
+
+    // An empty address is none: the settings' again.
+    let mut cleared = gateway("remote", &env.admin, TOKEN);
+    cleared["definition"]["baseline_mock_url"] = json!(" ");
+    cleared.as_object_mut().unwrap().remove("token");
+    let (status, t) = env.put(&format!("/targets/{}", t["id"].as_str().unwrap()), cleared).await;
+    assert_eq!(status, 200, "{t}");
+    assert!(t["definition"]["baseline_mock_url"].is_null());
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

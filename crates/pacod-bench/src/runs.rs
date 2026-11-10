@@ -187,10 +187,18 @@ impl Runs {
         }
         let settings = Effective::of_run(run.settings.as_ref(), &self.config);
         let def = &run.target["definition"];
-        let target = match run.target["kind"].as_str() {
+        // The baselines go to the mock the target names as the agents reach it, else to the
+        // settings': a gateway on another machine calls a mock there, and a baseline at another
+        // mock would leave the network between the machines out of it.
+        let (target, own_baseline) = match run.target["kind"].as_str() {
             Some("managed") => {
                 let g = self.gateways.get(run.target_id.as_deref().unwrap_or_default())?;
-                Target::Managed { gw: g.gw.clone(), mock_url: g.mock_url.clone(), data_plane: g.data_plane.clone() }
+                let target = Target::Managed {
+                    gw: g.gw.clone(),
+                    mock_url: g.mock_url.clone(),
+                    data_plane: g.data_plane.clone(),
+                };
+                (target, g.baseline_mock_url.clone())
             }
             _ => {
                 let key = self
@@ -198,7 +206,7 @@ impl Runs {
                     .lock()
                     .remove(&run.id)
                     .ok_or("the pasted key was held in memory only, and the benchmark restarted since")?;
-                Target::External {
+                let target = Target::External {
                     base_url: def["base_url"].as_str().unwrap_or("").to_owned(),
                     key,
                     names: Names {
@@ -207,7 +215,8 @@ impl Runs {
                         upstream: def["upstream"].as_str().unwrap_or("").to_owned(),
                     },
                     paid: def["paid"].as_bool().unwrap_or(true),
-                }
+                };
+                (target, def["baseline_mock_url"].as_str().filter(|u| !u.is_empty()).map(str::to_owned))
             }
         };
         Ok(RunInput {
@@ -216,7 +225,7 @@ impl Runs {
             target,
             agents,
             plan: pacod_bench_engine::plan::Plan { cells, pruned: vec![], estimate: Default::default(), notes: vec![] },
-            baseline_url: settings.baseline_mock_url,
+            baseline_url: own_baseline.or(settings.baseline_mock_url),
             agent_wait: Duration::from_secs(settings.agent_wait_s),
         })
     }

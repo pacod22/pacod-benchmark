@@ -50,6 +50,9 @@ pub struct ExternalDefinition {
     /// not compared with other targets' (`mock_undeclared`).
     #[serde(default)]
     pub mock: Option<MockProfile>,
+    /// That mock as the agents reach it, for the baseline cells; none: the settings'.
+    #[serde(default)]
+    pub baseline_mock_url: Option<String>,
 }
 
 fn default_paid() -> bool {
@@ -64,6 +67,10 @@ pub struct ManagedDefinition {
     pub admin_url: String,
     /// The mock as that gateway reaches it: it must be in the gateway's egress allow-list.
     pub mock_url: String,
+    /// The same mock as the agents reach it, for the baseline cells; none: the settings'
+    /// (`BENCH_BASELINE_MOCK_URL`). A gateway on another machine sits next to its own mock.
+    #[serde(default)]
+    pub baseline_mock_url: Option<String>,
     /// The data plane as the agents reach it; none: each agent's own target.
     #[serde(default)]
     pub data_plane: Option<String>,
@@ -127,7 +134,22 @@ fn check_definition(v: &Value) -> ApiResult<Value> {
     let mut out = v.clone();
     out["base_url"] = json!(d.base_url.trim_end_matches('/'));
     out["paid"] = json!(d.paid);
+    out["baseline_mock_url"] = json!(optional_url("baseline_mock_url", d.baseline_mock_url)?);
     Ok(out)
+}
+
+/// An address of a definition, checked, without a trailing slash.
+fn url_of(field: &str, value: &str) -> ApiResult<String> {
+    check_url(value).map_err(|e| ApiError::invalid(format!("definition.{field}: {e}")))?;
+    Ok(value.trim_end_matches('/').to_owned())
+}
+
+/// An optional address of a definition: an empty one is none.
+fn optional_url(field: &str, value: Option<String>) -> ApiResult<Option<String>> {
+    match value.map(|v| v.trim().to_owned()).filter(|v| !v.is_empty()) {
+        Some(v) => url_of(field, &v).map(Some),
+        None => Ok(None),
+    }
 }
 
 /// A managed gateway's addresses, each checked, without a trailing slash; an empty optional one
@@ -135,21 +157,12 @@ fn check_definition(v: &Value) -> ApiResult<Value> {
 fn check_managed(v: &Value) -> ApiResult<Value> {
     let d: ManagedDefinition =
         serde_json::from_value(v.clone()).map_err(|e| ApiError::invalid(format!("definition: {e}")))?;
-    let one = |field: &str, value: &str| -> ApiResult<String> {
-        check_url(value).map_err(|e| ApiError::invalid(format!("definition.{field}: {e}")))?;
-        Ok(value.trim_end_matches('/').to_owned())
-    };
-    let optional = |field: &str, value: Option<String>| -> ApiResult<Option<String>> {
-        match value.map(|v| v.trim().to_owned()).filter(|v| !v.is_empty()) {
-            Some(v) => one(field, &v).map(Some),
-            None => Ok(None),
-        }
-    };
     Ok(json!({
-        "admin_url": one("admin_url", d.admin_url.trim())?,
-        "mock_url": one("mock_url", d.mock_url.trim())?,
-        "data_plane": optional("data_plane", d.data_plane)?,
-        "console_url": optional("console_url", d.console_url)?,
+        "admin_url": url_of("admin_url", d.admin_url.trim())?,
+        "mock_url": url_of("mock_url", d.mock_url.trim())?,
+        "baseline_mock_url": optional_url("baseline_mock_url", d.baseline_mock_url)?,
+        "data_plane": optional_url("data_plane", d.data_plane)?,
+        "console_url": optional_url("console_url", d.console_url)?,
     }))
 }
 
@@ -358,7 +371,9 @@ async fn update(
         let admin_url = definition["admin_url"].as_str().unwrap_or_default().to_owned();
         let moved = existing.definition["admin_url"].as_str() != Some(admin_url.as_str());
         let addresses_change = moved
-            || ["mock_url", "data_plane"].iter().any(|f| existing.definition[*f] != definition[*f])
+            || ["mock_url", "baseline_mock_url", "data_plane"]
+                .iter()
+                .any(|f| existing.definition[*f] != definition[*f])
             || token.is_some();
         if addresses_change && let Some(why) = st.store.target_in_use(&id).await? {
             return Err(ApiError::conflict(why));

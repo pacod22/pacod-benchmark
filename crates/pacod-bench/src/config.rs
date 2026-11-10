@@ -106,6 +106,9 @@ pub struct ManagedGw {
     pub token: String,
     /// The mock as this gateway reaches it.
     pub mock_url: String,
+    /// The same mock as the agents reach it, for this gateway's baseline cells; none:
+    /// `BENCH_BASELINE_MOCK_URL`. A gateway on another machine sits next to its own mock.
+    pub baseline_mock_url: Option<String>,
     /// The data plane as the agents reach it; none: each agent's own target.
     pub data_plane: Option<String>,
     /// What the operator says about the deployment: layout, arch, CPUs, notes.
@@ -168,6 +171,8 @@ struct GatewayEntry {
     token_file: String,
     mock_url: String,
     #[serde(default)]
+    baseline_mock_url: Option<String>,
+    #[serde(default)]
     data_plane: Option<String>,
     #[serde(default)]
     declared: toml::Table,
@@ -190,6 +195,9 @@ fn read_targets(path: &Path) -> anyhow::Result<Vec<ManagedGw>> {
         ensure!(valid_name(&g.name), "BENCH_GW_TARGETS: {:?} is not a lower-case name of at most 40", g.name);
         check_url(&g.admin_url).with_context(|| format!("BENCH_GW_TARGETS: {}.admin_url", g.name))?;
         check_url(&g.mock_url).with_context(|| format!("BENCH_GW_TARGETS: {}.mock_url", g.name))?;
+        if let Some(b) = &g.baseline_mock_url {
+            check_url(b).with_context(|| format!("BENCH_GW_TARGETS: {}.baseline_mock_url", g.name))?;
+        }
         if let Some(d) = &g.data_plane {
             check_url(d).with_context(|| format!("BENCH_GW_TARGETS: {}.data_plane", g.name))?;
         }
@@ -203,6 +211,7 @@ fn read_targets(path: &Path) -> anyhow::Result<Vec<ManagedGw>> {
             admin_url: g.admin_url.trim_end_matches('/').to_owned(),
             token,
             mock_url: g.mock_url.trim_end_matches('/').to_owned(),
+            baseline_mock_url: g.baseline_mock_url.map(|b| b.trim_end_matches('/').to_owned()),
             data_plane: g.data_plane.map(|d| d.trim_end_matches('/').to_owned()),
             declared: serde_json::to_value(g.declared)?,
         });
@@ -269,6 +278,8 @@ impl Config {
                 admin_url,
                 token,
                 mock_url,
+                // BENCH_BASELINE_MOCK_URL is this gateway's already.
+                baseline_mock_url: None,
                 data_plane: url(env, "BENCH_GW_DATA_PLANE")?,
                 declared,
             });
@@ -377,6 +388,31 @@ mod tests {
         assert_eq!(c.agents[0].placement, pacod_bench_engine::model::Placement::InStack);
         pairs.push(("BENCH_AGENT_TOKEN_FILE", "/run/secrets/x"));
         assert!(Config::from_env(&env(&pairs)).err().unwrap().to_string().contains("both set"));
+    }
+
+    #[test]
+    fn a_gateway_of_the_targets_file_may_name_its_mock_as_the_agents_reach_it() {
+        let dir = std::env::temp_dir().join(format!("bench-targets-{}", uuid::Uuid::new_v4().simple()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let token = dir.join("token");
+        std::fs::write(&token, "pgwa_remote\n").unwrap();
+        let file = dir.join("targets.toml");
+        let write = |baseline: &str| {
+            let text = format!(
+                "[[gateway]]\nname = \"remote\"\nadmin_url = \"http://10.0.0.2:8081\"\ntoken_file = \"{}\"\n\
+                 mock_url = \"http://gw-load-mock:9000\"\nbaseline_mock_url = \"{baseline}\"\n",
+                token.display()
+            );
+            std::fs::write(&file, text).unwrap();
+        };
+        write("http://10.0.0.2:9000/");
+        let g = read_targets(&file).unwrap();
+        assert_eq!(g[0].baseline_mock_url.as_deref(), Some("http://10.0.0.2:9000"));
+        assert_eq!(g[0].mock_url, "http://gw-load-mock:9000", "the gateway's own address stays apart");
+        write("ftp://10.0.0.2:9000");
+        let e = read_targets(&file).err().unwrap().to_string();
+        assert!(e.contains("remote.baseline_mock_url"), "{e}");
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

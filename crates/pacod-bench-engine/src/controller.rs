@@ -369,7 +369,7 @@ impl Runner {
         }
         if self.input.baseline_url.is_none() && self.input.plan.cells.iter().any(|c| c.kind == CellKind::Baseline) {
             self.send(RunEvent::Warning(
-                "no mock the agents can reach is configured (BENCH_BASELINE_MOCK_URL): the baseline cells are skipped"
+                "no mock the agents can reach is configured (the target's, or BENCH_BASELINE_MOCK_URL): the baseline cells are skipped"
                     .into(),
             ));
         }

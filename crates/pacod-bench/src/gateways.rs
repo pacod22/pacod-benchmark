@@ -25,6 +25,8 @@ pub struct Gateway {
     pub admin_url: String,
     /// The mock as this gateway reaches it.
     pub mock_url: String,
+    /// The same mock as the agents reach it, for the baseline cells; none: the settings'.
+    pub baseline_mock_url: Option<String>,
     /// The data plane as the agents reach it; none: each agent's own target.
     pub data_plane: Option<String>,
     /// Its console, for links to published reports; none: `BENCH_GW_CONSOLE_URL`.
@@ -63,7 +65,12 @@ impl Gateways {
                     other.id
                 );
             }
-            let definition = json!({ "admin_url": g.admin_url, "mock_url": g.mock_url, "data_plane": g.data_plane });
+            let definition = json!({
+                "admin_url": g.admin_url,
+                "mock_url": g.mock_url,
+                "baseline_mock_url": g.baseline_mock_url,
+                "data_plane": g.data_plane,
+            });
             store.upsert_config_target(&g.name, &definition, &g.declared).await?;
             gateways.map.write().insert(
                 format!("cfg-{}", g.name),
@@ -72,6 +79,7 @@ impl Gateways {
                     gw: Arc::new(GwAdmin::new(&g.admin_url, &g.token, http.clone())),
                     admin_url: g.admin_url.clone(),
                     mock_url: g.mock_url.clone(),
+                    baseline_mock_url: g.baseline_mock_url.clone(),
                     data_plane: g.data_plane.clone(),
                     console_url: None,
                     source: "config",
@@ -115,6 +123,7 @@ impl Gateways {
                 gw: Arc::new(GwAdmin::new(&admin_url, &token, http.clone())),
                 admin_url,
                 mock_url: text(&row.definition, "mock_url").unwrap_or_default(),
+                baseline_mock_url: text(&row.definition, "baseline_mock_url"),
                 data_plane: text(&row.definition, "data_plane"),
                 console_url: text(&row.definition, "console_url"),
                 source: "api",

@@ -86,6 +86,8 @@ export interface Target {
 	definition: {
 		admin_url?: string;
 		mock_url?: string;
+		/** The target's mock as the agents reach it, for its baselines; none: the settings'. */
+		baseline_mock_url?: string | null;
 		data_plane?: string | null;
 		console_url?: string | null;
 		base_url?: string;

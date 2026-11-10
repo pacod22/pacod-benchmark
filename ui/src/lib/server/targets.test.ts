@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { declared, gatewayDefinition, token, values } from './targets.ts';
+import { declared, externalDefinition, gatewayDefinition, token, values } from './targets.ts';
 
 function form(entries: Record<string, string>): FormData {
 	const f = new FormData();
@@ -32,8 +32,20 @@ describe('the target forms', () => {
 		).toEqual({
 			admin_url: 'http://gw:8081',
 			mock_url: 'http://m:9000',
+			baseline_mock_url: '',
 			data_plane: '',
 			console_url: ''
 		});
+	});
+
+	it('keep where the agents reach a mock only with the mock declared', () => {
+		const sent = {
+			base_url: 'http://10.0.0.2:8080',
+			model: 'openai/gpt-mock',
+			baseline_mock_url: ' http://10.0.0.2:9000 '
+		};
+		expect(externalDefinition(form(sent)).baseline_mock_url).toBeUndefined();
+		const declaring = externalDefinition(form({ ...sent, declare_mock: 'on', mock_chunks: '20' }));
+		expect(declaring.baseline_mock_url).toBe('http://10.0.0.2:9000');
 	});
 });

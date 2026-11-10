@@ -11,7 +11,7 @@ the suites.
 | `bench-api` | `pacod-bench serve`: the API, the run queue, the database `bench` | `bench-api-internal:8190` on pacod-admin-net; metrics on 9190 |
 | `bench-ui` | The UI (SvelteKit, adapter-node) behind Caddy | 3000 |
 | `bench-load-agent` | Standalone stack only: pacod-gw's load agent | 8096 |
-| `bench-load-mock` | Standalone stack only: pacod-gw's mock provider, keeping no requests | 9000 |
+| `bench-load-mock` | Standalone stack only: pacod-gw's mock provider, keeping no requests; on pacod-net for gateways outside the stack (section 4) | 9000 |
 | `bench-gw-lite` | Profile `dev-gateway`: pacod-gw-lite in front of `bench-load-mock` | 8080 |
 
 One run goes at a time; runs asked for while one goes wait in a queue, which the Runs page shows
@@ -62,7 +62,7 @@ Secrets come from the variable, or from the file `<NAME>_FILE` names; both set i
 | `BENCH_AGENTS` | The load agents, `name=URL,…` (the syntax of pacod-gw's `TESTER_LOAD_AGENTS`) |
 | `BENCH_AGENT_TOKEN` | The agents' token (`LOAD_AGENT_TOKEN`), at least 32 characters |
 | `BENCH_AGENT_PLACEMENT` | Where each agent stands, `name=in_stack|same_host|remote,…`; default `unknown` |
-| `BENCH_BASELINE_MOCK_URL` | The mock as the agents reach it, for the baseline cells; none: they are skipped |
+| `BENCH_BASELINE_MOCK_URL` | The mock as the agents reach it, for the baseline cells of targets that name none of their own (section 4); none: theirs are skipped |
 | `BENCH_MAX_CELLS`, `BENCH_MAX_DURATION`, `BENCH_AGENT_WAIT_S` | Limits: cells of a run (256), seconds of a run (14 400), seconds a cell waits for a busy agent (300) |
 
 **Settings in the UI** (Settings, an admin): the limits of a run (cells, seconds, the wait for a
@@ -106,7 +106,8 @@ keeps it while the gateway takes it.
 - **The gateway of this stack** fills in its management API and mock from
   `BENCH_GW_INTERNAL_*`; it is not offered once a target is that gateway (in pacod-demo, the
   bootstrap's `demo-gateway`). **Another installation** takes any management API the benchmark
-  reaches, the mock as that gateway reaches it, and the data plane as the agents reach it.
+  reaches, the mock as that gateway reaches it, the same mock as the agents reach it (for its
+  baselines; none: the settings'), and the data plane as the agents reach it.
 - The benchmark asks the gateway who the token is (`GET /api/v1/session`) and refuses one that is
   no platform admin's. Then it seals the token under `BENCH_KEK`, bound to the target and its
   management API ([threat-model.md](threat-model.md), section 2.1). Nobody reads it back; the
@@ -145,6 +146,8 @@ admin_url = "https://gw-admin.eu.example.com"
 token_file = "/run/secrets/eu-helm-token"
 # The mock as that gateway reaches it: in the Helm chart, loadMock's Service.
 mock_url = "http://pacod-gw-load-mock:9000"
+# The same mock as the agents reach it, for this gateway's baselines; none: the settings'.
+# baseline_mock_url = "https://api.eu.example.com/load-mock"
 data_plane = "https://api.eu.example.com"
 [gateway.declared]
 layout = "helm"
@@ -170,10 +173,74 @@ the target. pacod-gw-lite: `PGW_PROVIDER_OPENAI_BASE_URL` (the standalone stack'
 `bench-gw-lite` does this). A target that may reach a paid provider needs `load.max_calls` in
 every cell and an acknowledgement of the cost at every run.
 
+**A gateway without a mock of its own** on this machine can use the standalone stack's
+`bench-load-mock`, as a managed gateway's mock URL or as an external target's upstream. Such a
+gateway is, for example, pacod-gw's `make up` without `LOAD_TEST=1`, or pacod-gw-lite's
+`make lite-up`. pacod-gw's `make dev-up` has its own, `gw-load-mock`, already allowed.
+`make lite-dev-up` fixes its upstreams and allow-list in its compose file: use this stack's
+`bench-gw-lite` instead (`PROFILE=dev-gateway`), which sits in front of `bench-load-mock`.
+
+| Where the gateway runs | The mock's address |
+|---|---|
+| A container on pacod-net | `http://bench-load-mock:9000` |
+| The host, outside Docker (this stack's `make dev-up` only) | `http://127.0.0.1:19396` |
+
+Add the mock's host (`bench-load-mock`, or `127.0.0.1`) to that gateway's
+`PGW_EGRESS_ALLOW_PRIVATE`, and for `mcp` and `a2a` cells to its `PGW_TOOL_EGRESS_ALLOW_PRIVATE`,
+and restart it. Then **Check now** (below) shows whether the gateway reaches the mock. The
+baselines call the mock on `bench-load`, so a gateway on the host also counts Docker's port
+forwarding as overhead; one on pacod-net does not. A gateway on another machine reaches neither
+address: it uses the mock of its own installation (below).
+
 **Check a target** (Targets → the target → Check now): whom the gateway takes the token for, the
 gateway's fingerprint, and one call
 through it with a probe scene of its own, taken down after. A mock outside the gateway's egress
 allow-list shows here as a refused call, not later as a run full of errors.
+
+**The benchmark on one machine, the gateways and their mock on another.** Each gateway calls
+the mock of its own machine, and the agents measure their baselines against that same mock:
+a baseline at another mock would leave the network between the machines out of it, and the
+overhead would hold it. A target therefore names its mock twice: as the gateway reaches it
+(`mock_url`) and as the agents reach it (`baseline_mock_url`, the field "The same mock, as the
+agents reach it"). The second one replaces the settings' (`BENCH_BASELINE_MOCK_URL`) for that
+target's runs.
+
+On the gateways' machine, pacod-gw's production stack with its load overlay and
+`docker-compose.bench.yml` (pacod-gw's runbook, section 9, "A benchmark on another machine")
+offers the management API at `/api/v1/` and the load mock at `/load-mock/` on Caddy's API site,
+for the addresses in its `PGW_ADMIN_ALLOW_CIDRS`. Its port 8088 is published without TLS on a
+private address, `PGW_BENCH_BIND`. In its deploy/.env:
+
+```sh
+PGW_BENCH_BIND=10.0.0.10                    # the gateways' machine, on the private network
+PGW_ADMIN_ALLOW_CIDRS=10.0.0.20/32          # the benchmark's machine, with its agents
+PGW_EGRESS_ALLOW_PRIVATE=gw-load-mock
+PGW_TOOL_EGRESS_ALLOW_PRIVATE=gw-load-mock  # for mcp and a2a cells
+```
+
+then `make up LOAD_TEST=1 BENCH=1`, and a platform-admin token minted there (section 3). The
+gateway, added in the UI (Another installation):
+
+| Field | Value |
+|---|---|
+| Management API, as the benchmark reaches it | `http://10.0.0.10:8088` |
+| The mock, as that gateway reaches it | `http://gw-load-mock:9000` |
+| The same mock, as the agents reach it | `http://10.0.0.10:8088/load-mock` |
+| Data plane, as the agents reach it | `http://10.0.0.10:8088` |
+
+On the benchmark's machine, `make up` with its agent counted as remote to the gateway:
+`BENCH_AGENT_PLACEMENT=local=remote` in .env. `make dev-up` fixes the agent at `same_host`, so
+its runs count as behaviour, not capacity (section 5).
+
+- The API site's HTTPS host serves the same paths when its certificate is a public one: the
+  benchmark trusts no private certificate authority (not `PGW_TLS=internal`).
+- Port 8088 is plain HTTP: the admin token and each cell's key cross the private network as
+  they are. Use a private network or a VPN, and let the gateways' machine accept the
+  benchmark's machine on that port alone.
+- The agents of one run reach the mock and the data plane at the same addresses: run with the
+  agents of one machine.
+- A cell's overhead is then the gateway's: its calls and their baselines both pass the same
+  Caddy.
 
 ## 5. Agents
 
@@ -211,9 +278,9 @@ every report says which, and why.
 **Baselines.** Each run starts with one baseline cell per mock profile and request: the same load
 from the same agents straight to the mock. A cell's overhead is its latency minus its baseline's:
 what the target added, including what the gateway's own figure (`x-gw-delay-ms`, the time to the
-response head) leaves out, such as relaying a stream. `BENCH_BASELINE_MOCK_URL` is the mock as the
-agents reach it: in a pacod-gw stack its `gw-load-mock`, which its load overlay puts on the
-agent's network.
+response head) leaves out, such as relaying a stream. The baselines go to the target's mock as
+the agents reach it (`baseline_mock_url`, section 4), or else to `BENCH_BASELINE_MOCK_URL`: in a
+pacod-gw stack its `gw-load-mock`, which its load overlay puts on the agent's network.
 
 ## 6. Results and reports
 
@@ -267,8 +334,9 @@ arch = "arm64"
 ```
 
 A managed gateway instead: `[managed]` with `admin_url`, `admin_token_env`, `mock_url` and
-optionally `data_plane`. The agents' token is `BENCH_AGENT_TOKEN`. Ctrl-C cancels; the scene is
-taken down first. `pacod-bench plan --suite <file>` prints the cells and the estimate.
+optionally `data_plane`. Either may name `baseline_mock_url`, the target's mock as the agents
+reach it, before `--baseline-mock-url` and `BENCH_BASELINE_MOCK_URL`. The agents' token is
+`BENCH_AGENT_TOKEN`. Ctrl-C cancels; the scene is taken down first. `pacod-bench plan --suite <file>` prints the cells and the estimate.
 `scripts/build-binaries.sh` builds the binary for Linux and macOS.
 
 ## 9. Troubleshooting
@@ -282,7 +350,8 @@ taken down first. `pacod-bench plan --suite <file>` prints the cells and the est
 | Cells skipped, `agent_busy_skipped` | The tester's load test, or another run, held the agent |
 | `other_traffic` | Other calls were in flight at the gateway during the cell: its figures are not the cell's alone |
 | `config_changed_during_cell` | Someone changed the gateway's configuration during the cell; every instance reloaded |
-| Baselines skipped | `BENCH_BASELINE_MOCK_URL` is not set, or the agents cannot reach that mock |
+| Baselines skipped | Neither the target's `baseline_mock_url` nor `BENCH_BASELINE_MOCK_URL` is set, or the agents cannot reach that mock |
+| Baselines answer 403 through a gateway's Caddy | The agents' address is not in that gateway's `PGW_ADMIN_ALLOW_CIDRS`, or Caddy sees another one (`docker compose logs pacod-caddy`) |
 | The UI's forms answer "Cross-site POST form submissions are forbidden" | `PROTOCOL_HEADER` is not set, or the proxy does not send `X-Forwarded-Proto` |
 | "pacod-id's copy of the roles is not current" (503) | The API has not reached pacod-id's feed for a minute (`BENCH_ID_MAX_STALENESS`) |
 | The run stops with "the gateway answered 422 to POST /orgs/…/tool-servers: url: …" (or `remote-agents`, `card_url`) | The mock is not in the gateway's `PGW_TOOL_EGRESS_ALLOW_PRIVATE` (section 4); the message names the list |

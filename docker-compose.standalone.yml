@@ -8,8 +8,9 @@
 #   pacod-id, pacod-mailpit         sign-in; realm "bench" (docker/pacod-id/pacod-id.toml)
 #   pacod-caddy                     the UI at BENCH_SITE (platform/caddy/bench.caddy)
 #   bench-load-agent                pacod-gw's load agent, aimed at BENCH_AGENT_TARGET_URL
-#   bench-load-mock                 pacod-gw's mock provider, keeping no requests
-#   bench-gw-lite                   profile dev-gateway: pacod-gw-lite in front of bench-load-mock,
+#   bench-load-mock                 pacod-gw's mock provider, keeping no requests; a gateway on
+#                                   pacod-net reaches it as http://bench-load-mock:9000
+#   bench-gw-lite                  profile dev-gateway: pacod-gw-lite in front of bench-load-mock,
 #                                   a target that needs nothing else on the machine
 #
 # Images: `make images` (pacod-bench, pacod-bench-ui; pacod-id from vendor/pacod-id; the agent,
@@ -203,7 +204,10 @@ services:
       start_interval: 1s
     ulimits:
       nofile: { soft: 65536, hard: 65536 }
-    networks: [bench-load]
+    # pacod-net: gateways outside this file call it there, as pacod-gw's gw-load-mock is called.
+    # On "bench-load" alone, an internal network, nothing else reached it, and Docker published
+    # none of its ports either. bench-load: the agent's baselines and bench-gw-lite.
+    networks: [pacod-net, bench-load]
     logging: *logging
     deploy:
       resources:
@@ -253,7 +257,8 @@ networks:
     external: true
   bench-agents:
     name: bench-agents
-  # The agent, its mock and the minimal gateway: no route out.
+  # The agent and the minimal gateway towards the mock: no route out. The mock is on pacod-net
+  # as well; the minimal gateway is not, so it still reaches nothing else.
   bench-load:
     name: bench-load
     internal: true

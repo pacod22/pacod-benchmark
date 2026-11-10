@@ -116,6 +116,9 @@ struct ExternalFile {
     paid: bool,
     #[serde(default)]
     mock: Option<MockProfile>,
+    /// That mock as the agents reach it, for the baseline cells; none: --baseline-mock-url.
+    #[serde(default)]
+    baseline_mock_url: Option<String>,
 }
 
 fn default_true() -> bool {
@@ -128,6 +131,9 @@ struct ManagedFile {
     admin_url: String,
     admin_token_env: String,
     mock_url: String,
+    /// The same mock as the agents reach it, for the baseline cells; none: --baseline-mock-url.
+    #[serde(default)]
+    baseline_mock_url: Option<String>,
     #[serde(default)]
     data_plane: Option<String>,
 }
@@ -159,9 +165,12 @@ pub async fn run(a: RunArgs) -> anyhow::Result<()> {
     let t: TargetFile = toml::from_str(&text).with_context(|| format!("{}", a.target.display()))?;
     let http = reqwest::Client::builder().connect_timeout(Duration::from_secs(5)).build()?;
     let mut notes = Vec::new();
-    let (target, kind, definition) = match (t.external, t.managed) {
+    let (target, kind, definition, own_baseline) = match (t.external, t.managed) {
         (Some(e), None) => {
             check_url(&e.base_url).context("external.base_url")?;
+            if let Some(b) = &e.baseline_mock_url {
+                check_url(b).context("external.baseline_mock_url")?;
+            }
             let key = env(&e.key_env)
                 .filter(|k| !k.trim().is_empty())
                 .with_context(|| format!("{} is not set", e.key_env))?;
@@ -178,17 +187,26 @@ pub async fn run(a: RunArgs) -> anyhow::Result<()> {
                 Target::External { base_url: e.base_url.trim_end_matches('/').to_owned(), key, names, paid: e.paid },
                 TargetKind::External,
                 definition,
+                e.baseline_mock_url,
             )
         }
         (None, Some(m)) => {
             check_url(&m.admin_url).context("managed.admin_url")?;
             check_url(&m.mock_url).context("managed.mock_url")?;
+            if let Some(b) = &m.baseline_mock_url {
+                check_url(b).context("managed.baseline_mock_url")?;
+            }
             let token = env(&m.admin_token_env)
                 .filter(|k| !k.trim().is_empty())
                 .with_context(|| format!("{} is not set", m.admin_token_env))?;
             let gw = Arc::new(GwAdmin::new(&m.admin_url, &token, http.clone()));
             let definition = json!({ "admin_url": m.admin_url, "mock_url": m.mock_url, "data_plane": m.data_plane });
-            (Target::Managed { gw, mock_url: m.mock_url, data_plane: m.data_plane }, TargetKind::Managed, definition)
+            (
+                Target::Managed { gw, mock_url: m.mock_url, data_plane: m.data_plane },
+                TargetKind::Managed,
+                definition,
+                m.baseline_mock_url,
+            )
         }
         _ => bail!("the target file has [external] or [managed], one of them"),
     };
@@ -206,7 +224,12 @@ pub async fn run(a: RunArgs) -> anyhow::Result<()> {
 
     let id = format!("cli_{}", uuid::Uuid::now_v7().simple());
     let short = crate::runs::short(&id);
-    let baseline_url = a.baseline_mock_url.or_else(|| env("BENCH_BASELINE_MOCK_URL"));
+    // The target's own mock first, as the service does: a gateway on another machine calls a mock
+    // there.
+    let baseline_url = own_baseline
+        .map(|u| u.trim_end_matches('/').to_owned())
+        .or(a.baseline_mock_url)
+        .or_else(|| env("BENCH_BASELINE_MOCK_URL"));
     let total = plan.cells.len();
     eprintln!(
         "{} cells ({} baselines), about {} s, {} calls; {}",
