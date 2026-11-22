@@ -98,13 +98,13 @@ curl -X POST "$GW/api/v1/role-bindings" -H "authorization: Bearer $SESSION" \
   -d '{"principal":"<id>","role":"platform_admin","scope":{"type":"platform"}}'
 ```
 
-In pacod-demo the bootstrap makes this token (`make bootstrap`, its `scripts/bootstrap.py`) and
+In pacod-stack the bootstrap makes this token (`make bootstrap`, its `scripts/bootstrap.py`) and
 keeps it while the gateway takes it.
 
 **A gateway added through the UI** (Targets → Add a gateway the benchmark manages, an admin):
 
 - **The gateway of this stack** fills in its management API and mock from
-  `BENCH_GW_INTERNAL_*`; it is not offered once a target is that gateway (in pacod-demo, the
+  `BENCH_GW_INTERNAL_*`; it is not offered once a target is that gateway (in pacod-stack, the
   bootstrap's `demo-gateway`). **Another installation** takes any management API the benchmark
   reaches, the mock as that gateway reaches it, the same mock as the agents reach it (for its
   baselines; none: the settings'), and the data plane as the agents reach it.
@@ -163,7 +163,7 @@ the gateway's probes saw, grants them through a bundle, and deletes them with th
 gateway reaches tool servers and remote agents through its own egress list,
 `PGW_TOOL_EGRESS_ALLOW_PRIVATE`, apart from the providers' `PGW_EGRESS_ALLOW_PRIVATE`: it must
 list the mock's host (`gw-load-mock`). pacod-gw's development stack lists `gw-mock,gw-load-mock`
-by default, and pacod-demo sets it; another installation sets it on its gateway (Helm
+by default, and pacod-stack sets it; another installation sets it on its gateway (Helm
 `core.toolEgressAllowPrivate`) and restarts it.
 
 **An external target behind the same mock.** Its cells line up with a managed gateway's only

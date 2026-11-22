@@ -1,5 +1,5 @@
 # pacod-id for pacod-benchmark on its own: one realm and the benchmark's two clients. In the full
-# stack, pacod-demo's config/pacod-id.toml holds the same two clients in its shared realm.
+# stack, pacod-stack's config/pacod-id.toml holds the same two clients in its shared realm.
 #
 # pacod-id expands the variables below at start; an unset or empty one is fatal.
 # docker-compose.standalone.yml sets them from BENCH_ID_ISSUER and BENCH_ORIGIN (development:

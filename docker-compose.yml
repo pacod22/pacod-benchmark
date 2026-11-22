@@ -1,6 +1,6 @@
 # pacod-benchmark's own services (the app file): the API and the UI. The shared components they
 # need (PostgreSQL, pacod-id, Caddy) come from docker-compose.standalone.yml on their own, or from
-# pacod-demo's platform.yml in the full stack (pacod-demo/docs/NETWORK.md).
+# pacod-stack's platform.yml in the full stack (pacod-stack/docs/NETWORK.md).
 #
 #   make up        this file, docker-compose.standalone.yml and docker-compose.dev.yml
 #
@@ -22,7 +22,7 @@ x-locked-down: &locked-down
 
 services:
   bench-api:
-    # Built from this checkout when the image is missing (pacod-demo's make build too).
+    # Built from this checkout when the image is missing (pacod-stack's make build too).
     build:
       context: .
       dockerfile: deploy/docker/rust.Dockerfile

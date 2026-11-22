@@ -17,7 +17,7 @@ A bug report helps most when it gives:
 
 - the version or commit, and which part is affected: the benchmark API, the controller, the UI,
   the command line (`pacod-bench run`), or the deployment files;
-- how you run it: Docker Compose, inside pacod-demo or a native binary, and the gateways and
+- how you run it: Docker Compose, inside pacod-stack or a native binary, and the gateways and
   agents involved;
 - the steps to reproduce, and what happens compared with what should happen;
 - the error messages and log lines.
