@@ -1,6 +1,6 @@
 # pacod-benchmark's own stack, standalone: its copies of the shared components it needs, under
-# their shared names (pacod-demo/docs/NETWORK.md), and a load agent and a load mock of its own.
-# Loaded together with docker-compose.yml by `make up`. The full stack (pacod-demo) does not load
+# their shared names (pacod-stack/docs/NETWORK.md), and a load agent and a load mock of its own.
+# Loaded together with docker-compose.yml by `make up`. The full stack (pacod-stack) does not load
 # this file: it runs one of each shared component for every product, and the gateway's own load
 # agent and mock.
 #

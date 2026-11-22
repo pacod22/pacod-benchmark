@@ -1,5 +1,5 @@
 # The edge of pacod-benchmark's own stack: the global options, then every product's site blocks
-# (platform/caddy/*.caddy, here bench.caddy alone). pacod-demo's Caddyfile does the same for the
+# (platform/caddy/*.caddy, here bench.caddy alone). pacod-stack's Caddyfile does the same for the
 # full stack.
 {
 	admin off

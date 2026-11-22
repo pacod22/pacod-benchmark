@@ -6,7 +6,7 @@
 # Host and X-Forwarded-Proto (adapter-node's PROTOCOL_HEADER). A run's live view is a stream of
 # server-sent events: flush_interval -1 passes each event on at once.
 #
-# Access log (pacod-demo/docs/LOGGING.md, section 6): stdout, in BENCH_CADDY_LOG_FORMAT, console
+# Access log (pacod-stack/docs/LOGGING.md, section 6): stdout, in BENCH_CADDY_LOG_FORMAT, console
 # (Caddy's text, the default) or json; sign-in codes, state, return paths, tokens and keys are
 # removed from the query, the Referer and API-key headers and the redirects' Location dropped.
 {$BENCH_SITE:http://bench.localhost} {

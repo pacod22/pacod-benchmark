@@ -12,7 +12,7 @@ It builds on what the pacod products already have:
 |---|---|
 | pacod-gw | The load agents (`pacod-gw-load-agent`) and their contract, which the gateway's own load tests use; the mock provider; the report's contract (`pacod-gw-bench-report`), which the gateway checks and shows; the log format |
 | pacod-id | Sign-in for the UI (`@pacod/id-sveltekit`), the API's check of every caller and its roles (`pacod-id-client`), the rules engine and the roles of `authz/bench.yaml`, the design tokens (`@pacod/ui`) |
-| pacod-demo | The shared networks, PostgreSQL, Caddy, Prometheus and the conventions of every product |
+| pacod-stack | The shared networks, PostgreSQL, Caddy, Prometheus and the conventions of every product |
 
 ## Layout
 
@@ -63,7 +63,7 @@ cargo run -p pacod-bench -- validate report.json
 | Platform | What runs |
 |---|---|
 | Docker Compose, on its own | This repository's stack (`make up`, `make dev-up`), on amd64 or arm64 hosts: macOS, Linux, Windows with Docker Desktop |
-| Docker Compose, in the full stack | pacod-demo includes the app file next to the other products, with the gateway's own load agent and mock; the agent shares the gateway's machine, so the figures show behaviour |
+| Docker Compose, in the full stack | pacod-stack includes the app file next to the other products, with the gateway's own load agent and mock; the agent shares the gateway's machine, so the figures show behaviour |
 | A native binary | The command line (`scripts/build-binaries.sh`): Linux (static), macOS |
 | Load agents anywhere | pacod-gw's `deploy/load-agent/` on another machine, or its Helm chart's `loadAgent` |
 | The gateways on another machine | pacod-gw's production stack there with its load and benchmark overlays (`make up LOAD_TEST=1 BENCH=1`): its management API, mock and data plane on one private address ([runbook](docs/runbook.md), section 4) |
@@ -76,11 +76,11 @@ Every service joins the external network `pacod-net`. The API listens on `pacod-
 alone, as `bench-api-internal:8190`: only the UI's server calls it. It calls pacod-gw's
 management API (`pacod-gw-admin:8081`) and pacod-id's internal listener
 (`pacod-id-internal:8071`) on that network too, and the load agents over `bench-agents`. Names
-follow [pacod-demo/docs/NETWORK.md](../pacod-demo/docs/NETWORK.md): `bench-*` for the
+follow [pacod-stack/docs/NETWORK.md](../pacod-stack/docs/NETWORK.md): `bench-*` for the
 benchmark's own services, `pacod-*` for shared components.
 
 ## Logging
 
 Every service logs one event per line to stdout, as
-[pacod-demo/docs/LOGGING.md](../pacod-demo/docs/LOGGING.md) describes: `RUST_LOG` sets the
+[pacod-stack/docs/LOGGING.md](../pacod-stack/docs/LOGGING.md) describes: `RUST_LOG` sets the
 level, `BENCH_LOG_FORMAT` the format (`json`, `text`), `SERVICE_NAME` the service.

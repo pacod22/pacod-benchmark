@@ -26,7 +26,7 @@ make plan SUITE=examples/suites/modes.yaml
 
 ## Rules
 
-- **Shared networks and names** as [pacod-demo/docs/NETWORK.md](../pacod-demo/docs/NETWORK.md):
+- **Shared networks and names** as [pacod-stack/docs/NETWORK.md](../pacod-stack/docs/NETWORK.md):
   `pacod-net` for every service, `bench-*` for the benchmark's own services; the API on
   `pacod-admin-net` alone, bound to `bench-api-internal`; `depends_on` on a shared component
   carries `required: false`.

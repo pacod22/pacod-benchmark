@@ -8,7 +8,7 @@ PACOD_GW_SRC ?= ../pacod-gw
 
 # The benchmark's own stack: the app file (its services) and the standalone file (its copies of
 # the shared components, its load agent and mock), on the shared networks
-# (pacod-demo/docs/NETWORK.md). The full stack loads the app file alone.
+# (pacod-stack/docs/NETWORK.md). The full stack loads the app file alone.
 COMPOSE := docker compose -f docker-compose.yml -f docker-compose.standalone.yml
 COMPOSE_DEV := $(COMPOSE) -f docker-compose.dev.yml
 
