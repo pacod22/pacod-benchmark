@@ -25,8 +25,8 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
 
-use chrono::{DateTime, Utc};
 use futures_util::future::join_all;
+use jiff::{SignedDuration, Timestamp};
 use pacod_gw_load::contract::{AuthHeader, CONTRACT, FEATURE_JSONRPC, Info, Prepare, Profile, RequestSpec, RunState};
 use ring::digest;
 use serde::{Deserialize, Serialize};
@@ -147,8 +147,8 @@ pub struct CellResult {
     pub config: CellConfig,
     pub comparison_key: String,
     pub baseline_key: String,
-    pub started_at: Option<DateTime<Utc>>,
-    pub finished_at: Option<DateTime<Utc>>,
+    pub started_at: Option<Timestamp>,
+    pub finished_at: Option<Timestamp>,
     /// The key's id (managed), or a hint of a pasted key: never the key.
     #[serde(default)]
     pub key_hint: String,
@@ -496,7 +496,7 @@ impl Runner {
 
     async fn cell(&mut self, c: &PlannedCell) -> CellResult {
         let mut res = CellResult::of(c);
-        res.started_at = Some(Utc::now());
+        res.started_at = Some(Timestamp::now());
         self.send(RunEvent::Cell { index: c.index, rep: c.rep, status: CellStatus::Preparing, agents: vec![] });
         match self.cell_inner(c, &mut res).await {
             Ok(()) => {}
@@ -518,7 +518,7 @@ impl Runner {
             }
             self.send(RunEvent::Scene(self.scene.clone()));
         }
-        res.finished_at = Some(Utc::now());
+        res.finished_at = Some(Timestamp::now());
         res
     }
 
@@ -579,7 +579,7 @@ impl Runner {
                     .ok_or_else(|| CellError::Failed("the cell's workspace was not set up".into()))?
                     .to_owned();
                 let drain = DRAIN_S.min(cfg.load.timeout_s);
-                let ends = Utc::now() + chrono::Duration::seconds((cfg.load.duration_s() + drain + 120) as i64);
+                let ends = Timestamp::now() + SignedDuration::from_secs((cfg.load.duration_s() + drain + 120) as i64);
                 let name = format!("bench-{}-c{}-r{}", self.input.short, c.index, c.rep);
                 let model_id = model.as_ref().map(|m| m.model_id.as_str());
                 let made = scene::cell_key(&gw, &mut self.scene, &ws, cfg, model_id, &name, ends).await?;
@@ -953,7 +953,7 @@ pub async fn probe(target: &Target, agent: &AgentClient, short: &str) -> Result<
                     .await
                     .map_err(|e| e.to_string())?;
                 let ws = scene.workspaces[0].1.clone();
-                let ends = Utc::now() + chrono::Duration::seconds(120);
+                let ends = Timestamp::now() + SignedDuration::from_secs(120);
                 let key = scene::cell_key(gw, &mut scene, &ws, &cfg, Some(&model.model_id), &name, ends)
                     .await
                     .map_err(|e| e.to_string())?;

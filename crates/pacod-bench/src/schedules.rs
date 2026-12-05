@@ -10,7 +10,9 @@
 
 use std::time::Duration;
 
-use chrono::{DateTime, Datelike, NaiveTime, TimeDelta, Utc};
+use jiff::civil::Time;
+use jiff::tz::TimeZone;
+use jiff::{SignedDuration, Timestamp, ToSpan};
 use serde::{Deserialize, Serialize};
 use tokio::sync::{mpsc, watch};
 
@@ -19,11 +21,11 @@ use crate::api::{AppState, AuthMode, Principal};
 use crate::store::ScheduleRow;
 
 /// A fire later than this is skipped.
-pub const MISSED: TimeDelta = TimeDelta::minutes(15);
+pub const MISSED: SignedDuration = SignedDuration::from_mins(15);
 /// How often the scheduler looks for due fires.
 const TICK: Duration = Duration::from_secs(30);
 /// How long a fire waits for a current copy of the roles before it tries again.
-const RETRY: TimeDelta = TimeDelta::minutes(1);
+const RETRY: SignedDuration = SignedDuration::from_mins(1);
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
@@ -42,7 +44,7 @@ impl Cadence {
     pub fn check(&self) -> Result<(), String> {
         match self {
             Cadence::Daily { at, weekdays } => {
-                NaiveTime::parse_from_str(at, "%H:%M").map_err(|_| "cadence.at is a time, HH:MM in UTC".to_owned())?;
+                Time::strptime("%H:%M", at).map_err(|_| "cadence.at is a time, HH:MM in UTC".to_owned())?;
                 if weekdays.iter().any(|d| !(1..=7).contains(d)) {
                     return Err("cadence.weekdays are 1 (Monday) to 7 (Sunday)".into());
                 }
@@ -54,17 +56,23 @@ impl Cadence {
     }
 
     /// The first fire after `now`.
-    pub fn next_after(&self, now: DateTime<Utc>) -> DateTime<Utc> {
+    pub fn next_after(&self, now: Timestamp) -> Timestamp {
         match self {
-            Cadence::Every { hours } => now + TimeDelta::hours(i64::from(*hours)),
+            Cadence::Every { hours } => now + SignedDuration::from_hours(i64::from(*hours)),
             Cadence::Daily { at, weekdays } => {
-                let time = NaiveTime::parse_from_str(at, "%H:%M").unwrap_or(NaiveTime::MIN);
+                let time = Time::strptime("%H:%M", at).unwrap_or(Time::midnight());
+                let today = now.to_zoned(TimeZone::UTC).date();
                 // Today's, then each following day's, until a weekday of the schedule: eight days
-                // reach every weekday once more.
+                // reach every weekday once more. UTC has no skipped or repeated hours.
                 (0..8)
-                    .map(|d| (now.date_naive() + TimeDelta::days(d)).and_time(time).and_utc())
-                    .find(|t| *t > now && (weekdays.is_empty() || weekdays.contains(&t.weekday().number_from_monday())))
-                    .unwrap_or(now + TimeDelta::days(1))
+                    .filter_map(|d| {
+                        let day = today.checked_add(d.days()).ok()?;
+                        let t = day.to_datetime(time).to_zoned(TimeZone::UTC).ok()?.timestamp();
+                        Some((t, day.weekday().to_monday_one_offset() as u32))
+                    })
+                    .find(|(t, wd)| *t > now && (weekdays.is_empty() || weekdays.contains(wd)))
+                    .map(|(t, _)| t)
+                    .unwrap_or(now + SignedDuration::from_hours(24))
             }
         }
     }
@@ -77,7 +85,7 @@ enum Fired {
     /// The schedule is switched off: it cannot fire again as it is.
     Off(String),
     /// Not now; again at the time given.
-    Later(DateTime<Utc>, String),
+    Later(Timestamp, String),
 }
 
 /// What the copy of pacod-id's roles says of a schedule's creator and one permission.
@@ -130,7 +138,10 @@ async fn fire(st: &AppState, s: &ScheduleRow, by: Option<(&str, &str)>) -> Fired
     if by.is_none() {
         match creator_standing(st, s, "bench.runs.start") {
             Standing::Unknown => {
-                return Fired::Later(Utc::now() + RETRY, "waiting: pacod-id's copy of the roles is not current".into());
+                return Fired::Later(
+                    Timestamp::now() + RETRY,
+                    "waiting: pacod-id's copy of the roles is not current".into(),
+                );
             }
             Standing::MayNot => {
                 return Fired::Off(format!("switched off: {} may no longer start runs", s.created_by_name));
@@ -214,7 +225,7 @@ async fn tick(st: &AppState) {
             return;
         }
     };
-    let now = Utc::now();
+    let now = Timestamp::now();
     for s in due {
         let (Some(at), Ok(cadence)) = (s.next_fire_at, serde_json::from_value::<Cadence>(s.cadence.clone())) else {
             continue;
@@ -227,10 +238,10 @@ async fn tick(st: &AppState) {
                 continue;
             }
         }
-        let fired = if now - at > MISSED {
+        let fired = if now.duration_since(at) > MISSED {
             Fired::Skipped(format!(
                 "skipped: the fire of {} was missed while the benchmark was stopped",
-                at.format("%F %R UTC")
+                at.strftime("%F %R UTC")
             ))
         } else {
             fire(st, &s, None).await
@@ -293,7 +304,6 @@ pub fn spawn(st: AppState, mut ended_runs: mpsc::UnboundedReceiver<String>, mut 
 
 #[cfg(test)]
 mod tests {
-    use chrono::TimeZone;
     use pacod_id_authz::{Binding, ScopeRef};
 
     use super::*;
@@ -321,8 +331,8 @@ mod tests {
         assert_eq!(standing(true, false, &operator, "bench.reports.publish"), Standing::May);
     }
 
-    fn at(y: i32, m: u32, d: u32, h: u32, min: u32) -> DateTime<Utc> {
-        Utc.with_ymd_and_hms(y, m, d, h, min, 0).unwrap()
+    fn at(y: i16, m: i8, d: i8, h: i8, min: i8) -> Timestamp {
+        jiff::civil::date(y, m, d).at(h, min, 0, 0).to_zoned(TimeZone::UTC).unwrap().timestamp()
     }
 
     #[test]

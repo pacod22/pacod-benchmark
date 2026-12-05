@@ -23,7 +23,8 @@ async fn database() -> String {
         .await
         .unwrap_or_else(|e| panic!("the test database does not answer ({e}): run make test-services"));
     let name = format!("bench_test_{}", uuid::Uuid::new_v4().simple());
-    sqlx::query(&format!("CREATE DATABASE {name}")).execute(&admin).await.unwrap();
+    // `name` is a database name this harness made.
+    sqlx::query(sqlx::AssertSqlSafe(format!("CREATE DATABASE {name}"))).execute(&admin).await.unwrap();
     format!("{base}/{name}")
 }
 
@@ -834,8 +835,8 @@ async fn a_schedule_fires_publishes_and_never_makes_up_for_a_missed_fire() {
         .await;
     assert_eq!(status, 201, "{s}");
     let sid = s["id"].as_str().unwrap().to_owned();
-    let next: chrono::DateTime<chrono::Utc> = s["next_fire_at"].as_str().unwrap().parse().unwrap();
-    assert!(next > chrono::Utc::now() + chrono::TimeDelta::hours(5), "{next}");
+    let next: jiff::Timestamp = s["next_fire_at"].as_str().unwrap().parse().unwrap();
+    assert!(next > jiff::Timestamp::now() + jiff::SignedDuration::from_hours(5), "{next}");
 
     // What it holds on to stays.
     let (status, _) = env.delete(&format!("/suites/{suite_id}")).await;
@@ -889,8 +890,8 @@ async fn a_schedule_fires_publishes_and_never_makes_up_for_a_missed_fire() {
         tokio::time::sleep(Duration::from_millis(200)).await;
     };
     assert_eq!(s["last_run_id"], run_id.as_str(), "no run for a missed fire");
-    let next: chrono::DateTime<chrono::Utc> = s["next_fire_at"].as_str().unwrap().parse().unwrap();
-    assert!(next > chrono::Utc::now(), "the next fire is ahead again");
+    let next: jiff::Timestamp = s["next_fire_at"].as_str().unwrap().parse().unwrap();
+    assert!(next > jiff::Timestamp::now(), "the next fire is ahead again");
 
     // A schedule whose suite is gone switches itself off.
     sqlx::query("DELETE FROM suites WHERE id = $1").bind(&suite_id).execute(&db).await.unwrap();

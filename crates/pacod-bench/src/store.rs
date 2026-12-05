@@ -2,12 +2,14 @@
 //! and where their reports were published. Documents are kept as JSON; the columns hold what
 //! lists sort and filter on.
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use pacod_bench_engine::controller::CellResult;
 use serde::Serialize;
 use serde_json::{Value, json};
-use sqlx::postgres::{PgPool, PgPoolOptions};
+use sqlx::postgres::{PgPool, PgPoolOptions, PgRow};
 use sqlx::{FromRow, Row};
+
+use crate::db_time::{at, at_opt, to_pg, to_pg_opt};
 
 pub type Result<T> = std::result::Result<T, sqlx::Error>;
 
@@ -21,7 +23,7 @@ pub fn new_id(prefix: &str) -> String {
     format!("{prefix}_{}", uuid::Uuid::now_v7().simple())
 }
 
-#[derive(Debug, Clone, Serialize, FromRow)]
+#[derive(Debug, Clone, Serialize)]
 pub struct TargetRow {
     pub id: String,
     pub name: String,
@@ -31,15 +33,36 @@ pub struct TargetRow {
     pub definition: Value,
     pub declared: Value,
     pub observed: Option<Value>,
-    pub observed_at: Option<DateTime<Utc>>,
+    pub observed_at: Option<Timestamp>,
     /// A gateway added through the UI: a label of its admin token, and who the gateway said the
     /// token was at its last check. The sealed token itself is no field: it is read on its own
     /// ([`Store::sealed_token`]) and never leaves the API.
     pub token_hint: String,
     pub token_checked: Option<Value>,
     pub created_by: String,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
+}
+
+impl FromRow<'_, PgRow> for TargetRow {
+    fn from_row(row: &PgRow) -> Result<Self> {
+        Ok(Self {
+            id: row.try_get("id")?,
+            name: row.try_get("name")?,
+            kind: row.try_get("kind")?,
+            product: row.try_get("product")?,
+            source: row.try_get("source")?,
+            definition: row.try_get("definition")?,
+            declared: row.try_get("declared")?,
+            observed: row.try_get("observed")?,
+            observed_at: at_opt(row, "observed_at")?,
+            token_hint: row.try_get("token_hint")?,
+            token_checked: row.try_get("token_checked")?,
+            created_by: row.try_get("created_by")?,
+            created_at: at(row, "created_at")?,
+            updated_at: at(row, "updated_at")?,
+        })
+    }
 }
 
 /// A gateway's admin token as it is written: sealed, its label, and its check.
@@ -60,18 +83,32 @@ pub struct NewTarget<'a> {
     pub token: Option<&'a StoredToken>,
 }
 
-#[derive(Debug, Clone, Serialize, FromRow)]
+#[derive(Debug, Clone, Serialize)]
 pub struct SuiteRow {
     pub id: String,
     pub name: String,
     pub version: i32,
     pub document: Value,
     pub created_by: String,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
 }
 
-#[derive(Debug, Clone, Serialize, FromRow)]
+impl FromRow<'_, PgRow> for SuiteRow {
+    fn from_row(row: &PgRow) -> Result<Self> {
+        Ok(Self {
+            id: row.try_get("id")?,
+            name: row.try_get("name")?,
+            version: row.try_get("version")?,
+            document: row.try_get("document")?,
+            created_by: row.try_get("created_by")?,
+            created_at: at(row, "created_at")?,
+            updated_at: at(row, "updated_at")?,
+        })
+    }
+}
+
+#[derive(Debug, Clone, Serialize)]
 pub struct RunRow {
     pub id: String,
     pub status: String,
@@ -90,9 +127,9 @@ pub struct RunRow {
     pub leftovers: Value,
     pub warnings: Value,
     pub error: String,
-    pub created_at: DateTime<Utc>,
-    pub started_at: Option<DateTime<Utc>>,
-    pub finished_at: Option<DateTime<Utc>>,
+    pub created_at: Timestamp,
+    pub started_at: Option<Timestamp>,
+    pub finished_at: Option<Timestamp>,
     /// The settings the run started with (`settings.rs`); none for runs older than them.
     pub settings: Option<Value>,
     /// Where a queued run stands in the queue: the lowest starts first.
@@ -101,7 +138,37 @@ pub struct RunRow {
     pub schedule_id: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, FromRow)]
+impl FromRow<'_, PgRow> for RunRow {
+    fn from_row(row: &PgRow) -> Result<Self> {
+        Ok(Self {
+            id: row.try_get("id")?,
+            status: row.try_get("status")?,
+            label: row.try_get("label")?,
+            suite_id: row.try_get("suite_id")?,
+            suite: row.try_get("suite")?,
+            target_id: row.try_get("target_id")?,
+            target: row.try_get("target")?,
+            agents: row.try_get("agents")?,
+            plan: row.try_get("plan")?,
+            started_by: row.try_get("started_by")?,
+            started_by_name: row.try_get("started_by_name")?,
+            key_hint: row.try_get("key_hint")?,
+            observed: row.try_get("observed")?,
+            scene: row.try_get("scene")?,
+            leftovers: row.try_get("leftovers")?,
+            warnings: row.try_get("warnings")?,
+            error: row.try_get("error")?,
+            created_at: at(row, "created_at")?,
+            started_at: at_opt(row, "started_at")?,
+            finished_at: at_opt(row, "finished_at")?,
+            settings: row.try_get("settings")?,
+            position: row.try_get("position")?,
+            schedule_id: row.try_get("schedule_id")?,
+        })
+    }
+}
+
+#[derive(Debug, Clone, Serialize)]
 pub struct ScheduleRow {
     pub id: String,
     pub name: String,
@@ -115,12 +182,37 @@ pub struct ScheduleRow {
     pub created_by: String,
     pub created_by_name: String,
     pub created_by_kind: String,
-    pub next_fire_at: Option<DateTime<Utc>>,
-    pub last_fire_at: Option<DateTime<Utc>>,
+    pub next_fire_at: Option<Timestamp>,
+    pub last_fire_at: Option<Timestamp>,
     pub last_run_id: Option<String>,
     pub last_outcome: String,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
+}
+
+impl FromRow<'_, PgRow> for ScheduleRow {
+    fn from_row(row: &PgRow) -> Result<Self> {
+        Ok(Self {
+            id: row.try_get("id")?,
+            name: row.try_get("name")?,
+            suite_id: row.try_get("suite_id")?,
+            target_id: row.try_get("target_id")?,
+            agents: row.try_get("agents")?,
+            label: row.try_get("label")?,
+            cadence: row.try_get("cadence")?,
+            enabled: row.try_get("enabled")?,
+            publish: row.try_get("publish")?,
+            created_by: row.try_get("created_by")?,
+            created_by_name: row.try_get("created_by_name")?,
+            created_by_kind: row.try_get("created_by_kind")?,
+            next_fire_at: at_opt(row, "next_fire_at")?,
+            last_fire_at: at_opt(row, "last_fire_at")?,
+            last_run_id: row.try_get("last_run_id")?,
+            last_outcome: row.try_get("last_outcome")?,
+            created_at: at(row, "created_at")?,
+            updated_at: at(row, "updated_at")?,
+        })
+    }
 }
 
 /// A schedule as it is written: what an operator sets.
@@ -133,20 +225,33 @@ pub struct ScheduleInput<'a> {
     pub cadence: &'a Value,
     pub enabled: bool,
     pub publish: bool,
-    pub next_fire_at: Option<DateTime<Utc>>,
+    pub next_fire_at: Option<Timestamp>,
 }
 
-#[derive(Debug, Clone, Serialize, FromRow)]
+#[derive(Debug, Clone, Serialize)]
 pub struct AgentRow {
     pub name: String,
     pub url: String,
     pub placement: String,
     pub created_by: String,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
 }
 
-#[derive(Debug, Clone, Serialize, FromRow)]
+impl FromRow<'_, PgRow> for AgentRow {
+    fn from_row(row: &PgRow) -> Result<Self> {
+        Ok(Self {
+            name: row.try_get("name")?,
+            url: row.try_get("url")?,
+            placement: row.try_get("placement")?,
+            created_by: row.try_get("created_by")?,
+            created_at: at(row, "created_at")?,
+            updated_at: at(row, "updated_at")?,
+        })
+    }
+}
+
+#[derive(Debug, Clone, Serialize)]
 pub struct CellRow {
     pub run_id: String,
     pub idx: i32,
@@ -159,8 +264,28 @@ pub struct CellRow {
     pub baseline_key: String,
     pub result: Option<Value>,
     pub points: Value,
-    pub started_at: Option<DateTime<Utc>>,
-    pub finished_at: Option<DateTime<Utc>>,
+    pub started_at: Option<Timestamp>,
+    pub finished_at: Option<Timestamp>,
+}
+
+impl FromRow<'_, PgRow> for CellRow {
+    fn from_row(row: &PgRow) -> Result<Self> {
+        Ok(Self {
+            run_id: row.try_get("run_id")?,
+            idx: row.try_get("idx")?,
+            rep: row.try_get("rep")?,
+            kind: row.try_get("kind")?,
+            status: row.try_get("status")?,
+            axes: row.try_get("axes")?,
+            config: row.try_get("config")?,
+            comparison_key: row.try_get("comparison_key")?,
+            baseline_key: row.try_get("baseline_key")?,
+            result: row.try_get("result")?,
+            points: row.try_get("points")?,
+            started_at: at_opt(row, "started_at")?,
+            finished_at: at_opt(row, "finished_at")?,
+        })
+    }
 }
 
 /// Where a run's report went, or why it did not.
@@ -210,6 +335,7 @@ pub enum Move {
     Top,
 }
 
+// A literal list, formatted into queries (which is why they may be wrapped in AssertSqlSafe).
 const ACTIVE: &str = "('preparing', 'running', 'cleaning')";
 
 impl Store {
@@ -358,11 +484,11 @@ impl Store {
     /// Why the target may not be removed or pointed elsewhere now: a run on it waits or goes,
     /// or left objects on it. None when nothing holds it.
     pub async fn target_in_use(&self, id: &str) -> Result<Option<String>> {
-        let row = sqlx::query(&format!(
+        let row = sqlx::query(sqlx::AssertSqlSafe(format!(
             "SELECT id, status FROM runs WHERE target_id = $1
                AND (status = 'queued' OR status IN {ACTIVE} OR leftovers <> '[]'::jsonb)
              ORDER BY created_at LIMIT 1"
-        ))
+        )))
         .bind(id)
         .fetch_optional(&self.pool)
         .await?;
@@ -439,10 +565,10 @@ impl Store {
 
     /// Why the agent may not change or go now: a run that waits or goes uses it.
     pub async fn agent_in_use(&self, name: &str) -> Result<Option<String>> {
-        let row = sqlx::query(&format!(
+        let row = sqlx::query(sqlx::AssertSqlSafe(format!(
             "SELECT id, status FROM runs WHERE (status = 'queued' OR status IN {ACTIVE})
                AND jsonb_exists(agents->'names', $1) ORDER BY created_at LIMIT 1"
-        ))
+        )))
         .bind(name)
         .fetch_optional(&self.pool)
         .await?;
@@ -500,7 +626,7 @@ impl Store {
         .bind(s.cadence)
         .bind(s.enabled)
         .bind(s.publish)
-        .bind(s.next_fire_at)
+        .bind(to_pg_opt(s.next_fire_at))
         .bind(by.0)
         .bind(by.1)
         .bind(by.2)
@@ -523,7 +649,7 @@ impl Store {
         .bind(s.cadence)
         .bind(s.enabled)
         .bind(s.publish)
-        .bind(s.next_fire_at)
+        .bind(to_pg_opt(s.next_fire_at))
         .fetch_optional(&self.pool)
         .await
     }
@@ -542,13 +668,13 @@ impl Store {
 
     /// Claims a due fire: moves the schedule's next fire on, if nobody did since it was read.
     /// Whether this caller has the fire.
-    pub async fn advance_schedule(&self, id: &str, due: DateTime<Utc>, next: Option<DateTime<Utc>>) -> Result<bool> {
+    pub async fn advance_schedule(&self, id: &str, due: Timestamp, next: Option<Timestamp>) -> Result<bool> {
         let done = sqlx::query(
             "UPDATE schedules SET next_fire_at = $3, last_fire_at = now() WHERE id = $1 AND next_fire_at = $2",
         )
         .bind(id)
-        .bind(due)
-        .bind(next)
+        .bind(to_pg(due))
+        .bind(to_pg_opt(next))
         .execute(&self.pool)
         .await?;
         Ok(done.rows_affected() == 1)
@@ -570,10 +696,10 @@ impl Store {
     }
 
     /// A fire put off: the schedule tries again at `at`.
-    pub async fn defer_schedule(&self, id: &str, at: DateTime<Utc>, outcome: &str) -> Result<()> {
+    pub async fn defer_schedule(&self, id: &str, at: Timestamp, outcome: &str) -> Result<()> {
         sqlx::query("UPDATE schedules SET next_fire_at = $2, last_outcome = $3 WHERE id = $1")
             .bind(id)
-            .bind(at)
+            .bind(to_pg(at))
             .bind(outcome)
             .execute(&self.pool)
             .await?;
@@ -681,13 +807,13 @@ impl Store {
     }
 
     /// Newest first, `limit` at most, created before `before` when given.
-    pub async fn runs(&self, limit: i64, before: Option<DateTime<Utc>>) -> Result<Vec<RunRow>> {
+    pub async fn runs(&self, limit: i64, before: Option<Timestamp>) -> Result<Vec<RunRow>> {
         sqlx::query_as(
             "SELECT * FROM runs WHERE ($2::timestamptz IS NULL OR created_at < $2)
              ORDER BY created_at DESC LIMIT $1",
         )
         .bind(limit)
-        .bind(before)
+        .bind(to_pg_opt(before))
         .fetch_all(&self.pool)
         .await
     }
@@ -698,21 +824,21 @@ impl Store {
 
     /// The oldest queued run, if no run is active.
     pub async fn next_queued(&self) -> Result<Option<RunRow>> {
-        sqlx::query_as(&format!(
+        sqlx::query_as(sqlx::AssertSqlSafe(format!(
             "SELECT * FROM runs WHERE status = 'queued'
                AND NOT EXISTS (SELECT 1 FROM runs WHERE status IN {ACTIVE})
              ORDER BY created_at LIMIT 1"
-        ))
+        )))
         .fetch_optional(&self.pool)
         .await
     }
 
     /// The run that goes, if one does, then the queued runs in the order they start.
     pub async fn queue(&self) -> Result<Vec<RunRow>> {
-        sqlx::query_as(&format!(
+        sqlx::query_as(sqlx::AssertSqlSafe(format!(
             "SELECT * FROM runs WHERE status = 'queued' OR status IN {ACTIVE}
              ORDER BY status = 'queued', position, created_at"
-        ))
+        )))
         .fetch_all(&self.pool)
         .await
     }
@@ -801,11 +927,11 @@ impl Store {
     /// in memory cannot start any more. Returns the interrupted runs, whose scene is to be taken
     /// down.
     pub async fn recover(&self) -> Result<Vec<RunRow>> {
-        let interrupted: Vec<RunRow> = sqlx::query_as(&format!(
+        let interrupted: Vec<RunRow> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
             "UPDATE runs SET status = 'interrupted', finished_at = now(),
                 error = 'the benchmark stopped during the run; the agents stopped when their lease ran out'
              WHERE status IN {ACTIVE} RETURNING *"
-        ))
+        )))
         .fetch_all(&self.pool)
         .await?;
         sqlx::query(
@@ -825,10 +951,11 @@ impl Store {
     }
 
     pub async fn delete_run(&self, id: &str) -> Result<bool> {
-        let done = sqlx::query(&format!("DELETE FROM runs WHERE id = $1 AND status NOT IN {ACTIVE}"))
-            .bind(id)
-            .execute(&self.pool)
-            .await?;
+        let done =
+            sqlx::query(sqlx::AssertSqlSafe(format!("DELETE FROM runs WHERE id = $1 AND status NOT IN {ACTIVE}")))
+                .bind(id)
+                .execute(&self.pool)
+                .await?;
         Ok(done.rows_affected() > 0)
     }
 
@@ -910,8 +1037,8 @@ impl Store {
         .bind(c.status.as_str())
         .bind(json!(c))
         .bind(json!(c.points))
-        .bind(c.started_at)
-        .bind(c.finished_at)
+        .bind(to_pg_opt(c.started_at))
+        .bind(to_pg_opt(c.finished_at))
         .execute(&self.pool)
         .await?;
         Ok(())
@@ -934,7 +1061,7 @@ impl Store {
         .bind(p.by)
         .fetch_one(&self.pool)
         .await?;
-        let at: DateTime<Utc> = row.get("published_at");
+        let at: Timestamp = at(&row, "published_at")?;
         Ok(json!({
             "id": row.get::<String, _>("id"), "run_id": p.run_id, "destination": p.destination, "status": p.status,
             "gw_report_id": p.gw_report_id, "digest": p.digest, "error": p.error, "published_by": p.by,
@@ -950,10 +1077,9 @@ impl Store {
         .bind(run_id)
         .fetch_all(&self.pool)
         .await?;
-        Ok(rows
-            .iter()
+        rows.iter()
             .map(|r| {
-                json!({
+                Ok(json!({
                     "id": r.get::<String, _>("id"),
                     "destination": r.get::<String, _>("destination"),
                     "status": r.get::<String, _>("status"),
@@ -961,9 +1087,9 @@ impl Store {
                     "digest": r.get::<String, _>("digest"),
                     "error": r.get::<String, _>("error"),
                     "published_by": r.get::<String, _>("published_by"),
-                    "published_at": r.get::<DateTime<Utc>, _>("published_at"),
-                })
+                    "published_at": at(r, "published_at")?,
+                }))
             })
-            .collect())
+            .collect()
     }
 }

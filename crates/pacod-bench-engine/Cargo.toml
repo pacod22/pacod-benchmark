@@ -16,9 +16,11 @@ testing = ["dep:axum", "dep:parking_lot"]
 pacod-gw-load.workspace = true
 # The report the gateway takes: built from its own types.
 pacod-gw-bench-report.workspace = true
+# time_text: the expiry sent to the gateway keeps the text it always had.
+pacod-gw-logging.workspace = true
 
 anyhow.workspace = true
-chrono.workspace = true
+jiff.workspace = true
 futures-util.workspace = true
 hex.workspace = true
 reqwest.workspace = true

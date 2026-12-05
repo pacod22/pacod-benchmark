@@ -7,7 +7,7 @@ use axum::Router;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::routing::{get, post};
-use chrono::Utc;
+use jiff::Timestamp;
 use pacod_bench_engine::controller::{self, Target};
 use pacod_bench_engine::gw::GwAdmin;
 use pacod_bench_engine::model::MockProfile;
@@ -194,7 +194,7 @@ async fn check_at_gateway(gw: &GwAdmin) -> ApiResult<Value> {
         "kind": who["kind"],
         "id": who["id"],
         "platform_admin": true,
-        "checked_at": Utc::now(),
+        "checked_at": Timestamp::now(),
     }))
 }
 
