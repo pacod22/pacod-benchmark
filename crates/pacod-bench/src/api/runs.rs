@@ -11,8 +11,8 @@ use axum::http::{StatusCode, header};
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
-use chrono::{DateTime, Utc};
 use futures_util::stream::{self, Stream, StreamExt};
+use jiff::Timestamp;
 use pacod_bench_engine::controller::{CellResult, RunStatus, key_hint};
 use pacod_bench_engine::gw::GwAdmin;
 use pacod_bench_engine::measure::classify;
@@ -47,7 +47,7 @@ struct ListQuery {
     limit: Option<i64>,
     /// The `created_at` of the last run of the previous page.
     #[serde(default)]
-    before: Option<DateTime<Utc>>,
+    before: Option<Timestamp>,
 }
 
 /// A run as lists show it: without what only its page shows.

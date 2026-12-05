@@ -6,7 +6,7 @@ use axum::Router;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::routing::{get, post};
-use chrono::Utc;
+use jiff::Timestamp;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -116,7 +116,7 @@ async fn create(
                 cadence: &cadence,
                 enabled: input.enabled,
                 publish: input.publish,
-                next_fire_at: input.enabled.then(|| input.cadence.next_after(Utc::now())),
+                next_fire_at: input.enabled.then(|| input.cadence.next_after(Timestamp::now())),
             },
             (&p.id, &p.display, p.kind),
         )
@@ -139,8 +139,8 @@ async fn update(
     let cadence = json!(input.cadence);
     let next = match (input.enabled, existing.enabled && existing.cadence == cadence) {
         (false, _) => None,
-        (true, true) => existing.next_fire_at.or_else(|| Some(input.cadence.next_after(Utc::now()))),
-        (true, false) => Some(input.cadence.next_after(Utc::now())),
+        (true, true) => existing.next_fire_at.or_else(|| Some(input.cadence.next_after(Timestamp::now()))),
+        (true, false) => Some(input.cadence.next_after(Timestamp::now())),
     };
     let agents = input.agents.as_ref().map(|a| json!(a));
     let row = st

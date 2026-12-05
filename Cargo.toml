@@ -32,22 +32,26 @@ anyhow = "1"
 axum = { version = "0.8", features = ["http2", "macros"] }
 base64 = "0.22"
 bytes = "1"
-chrono = { version = "0.4", features = ["serde"] }
 clap = { version = "4", features = ["derive", "env"] }
 futures-util = "0.3"
 hex = "0.4"
+# Instants, durations and calendars, as pacod-gw has them (jiff 0.2, the tz database bundled).
+jiff = { version = "0.2.46", features = ["serde", "tzdb-bundle-always"] }
 mimalloc = { version = "0.1", default-features = false }
 parking_lot = "0.12"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "stream", "http2"] }
 ring = "0.17"
-schemars = { version = "1", features = ["chrono04", "uuid1"] }
+schemars = { version = "1", features = ["jiff02", "uuid1"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["raw_value", "preserve_order", "float_roundtrip"] }
 # Suites in YAML: pure Rust, reading only, as pacod-id's rules engine reads its manifests.
 serde-saphyr = { version = "1.3", default-features = false, features = ["deserialize"] }
 subtle = "2"
-sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "tls-rustls-ring-webpki", "postgres", "json", "chrono", "migrate", "macros"] }
+sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "tls-rustls-ring-webpki", "postgres", "json", "time", "migrate", "macros"] }
 thiserror = "2"
+# What sqlx reads and writes timestamptz as; converted to jiff at the database edge only
+# (pacod-bench's db_time).
+time = "0.3"
 tokio = { version = "1", features = ["full"] }
 tokio-stream = { version = "0.1", features = ["sync"] }
 toml = "0.8"

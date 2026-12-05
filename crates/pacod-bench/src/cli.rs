@@ -279,7 +279,7 @@ pub async fn run(a: RunArgs) -> anyhow::Result<()> {
         id: &id,
         name: &suite.name,
         description: &suite.description,
-        created_at: chrono::Utc::now(),
+        created_at: jiff::Timestamp::now(),
         version: env!("CARGO_PKG_VERSION"),
         gw_commit: &gw_commit,
         run_by: (!who.is_empty()).then(|| (who.clone(), String::new())),

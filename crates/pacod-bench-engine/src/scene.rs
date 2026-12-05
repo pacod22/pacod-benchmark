@@ -24,7 +24,7 @@
 
 use std::collections::BTreeMap;
 
-use chrono::{DateTime, Utc};
+use jiff::{SignedDuration, Timestamp};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -37,7 +37,7 @@ pub const MOCK_PREFIX: &str = "bench-load-mock";
 /// The credential the mock providers carry; the mock takes any.
 pub const MOCK_SECRET: &str = "bench-load-mock-provider-secret";
 /// How long a cell's key outlives the cell's planned end.
-pub const KEY_GRACE: chrono::Duration = chrono::Duration::minutes(15);
+pub const KEY_GRACE: SignedDuration = SignedDuration::from_mins(15);
 
 /// The benchmark's tool server in a run's scratch organisation: the mock's 2026-07-28 server
 /// (`<mock>/mcp`). Its tools reach callers as `bench-mcp__<tool>`.
@@ -408,12 +408,12 @@ pub async fn cell_key(
     cfg: &CellConfig,
     model_id: Option<&str>,
     name: &str,
-    ends: DateTime<Utc>,
+    ends: Timestamp,
 ) -> Result<MadeKey, GwError> {
     let mut body = json!({
         "name": name,
         "allowed_modes": [cfg.request.mode.as_str()],
-        "expires_at": (ends + KEY_GRACE).to_rfc3339(),
+        "expires_at": pacod_gw_logging::time_text::rfc3339(ends + KEY_GRACE),
     });
     if let Some(m) = model_id {
         body["allowed_models"] = json!([m]);

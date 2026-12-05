@@ -7,7 +7,7 @@
 //! report at the gateway (it keeps a report once per digest). So the document holds nothing that
 //! changes between the two: who ran the run, not who published it, and the run's own times.
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use pacod_gw_bench_report as gwr;
 use serde_json::{Value, json};
 
@@ -25,7 +25,7 @@ pub struct RunInfo<'a> {
     pub id: &'a str,
     pub name: &'a str,
     pub description: &'a str,
-    pub created_at: DateTime<Utc>,
+    pub created_at: Timestamp,
     pub version: &'a str,
     /// The pacod-gw commit this benchmark was built against (vendor/pacod-gw/VERSION).
     pub gw_commit: &'a str,
