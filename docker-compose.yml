@@ -26,7 +26,7 @@ services:
     build:
       context: .
       dockerfile: deploy/docker/rust.Dockerfile
-    image: ${BENCH_REGISTRY:-}pacod-bench:${BENCH_VERSION:-0.1.0}
+    image: ${BENCH_REGISTRY:-}pacod-bench:${BENCH_VERSION:-0.6.0}
     container_name: bench-api
     <<: *locked-down
     restart: unless-stopped
@@ -97,7 +97,7 @@ services:
     build:
       context: .
       dockerfile: deploy/docker/ui.Dockerfile
-    image: ${BENCH_REGISTRY:-}pacod-bench-ui:${BENCH_VERSION:-0.1.0}
+    image: ${BENCH_REGISTRY:-}pacod-bench-ui:${BENCH_VERSION:-0.6.0}
     container_name: bench-ui
     <<: *locked-down
     restart: unless-stopped

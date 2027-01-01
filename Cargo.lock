@@ -1288,7 +1288,7 @@ checksum = "384b8ab6d37215f3c5301a95a4accb5d64aa607f1fcb26a11b5303878451b4fe"
 
 [[package]]
 name = "pacod-bench"
-version = "0.1.0"
+version = "0.6.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -1325,7 +1325,7 @@ dependencies = [
 
 [[package]]
 name = "pacod-bench-engine"
-version = "0.1.0"
+version = "0.6.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -1351,7 +1351,7 @@ dependencies = [
 
 [[package]]
 name = "pacod-gw-bench-report"
-version = "0.1.0"
+version = "0.6.0"
 dependencies = [
  "jiff",
  "schemars",
@@ -1361,7 +1361,7 @@ dependencies = [
 
 [[package]]
 name = "pacod-gw-load"
-version = "0.1.0"
+version = "0.6.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -1383,7 +1383,7 @@ dependencies = [
 
 [[package]]
 name = "pacod-gw-logging"
-version = "0.1.0"
+version = "0.6.0"
 dependencies = [
  "jiff",
  "serde_json",
@@ -1394,7 +1394,7 @@ dependencies = [
 
 [[package]]
 name = "pacod-gw-testkit"
-version = "0.1.0"
+version = "0.6.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -1418,7 +1418,7 @@ dependencies = [
 
 [[package]]
 name = "pacod-id-authz"
-version = "0.1.0"
+version = "0.6.0"
 dependencies = [
  "serde",
  "serde-saphyr",
@@ -1428,7 +1428,7 @@ dependencies = [
 
 [[package]]
 name = "pacod-id-client"
-version = "0.1.0"
+version = "0.6.0"
 dependencies = [
  "arc-swap",
  "base64 0.22.1",
@@ -1445,7 +1445,7 @@ dependencies = [
 
 [[package]]
 name = "pacod-id-jose"
-version = "0.1.0"
+version = "0.6.0"
 dependencies = [
  "base64 0.22.1",
  "ring",
@@ -1926,10 +1926,11 @@ dependencies = [
 
 [[package]]
 name = "serde_json"
-version = "1.0.151"
+version = "1.0.158"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c841b55ecdae098c80dcae9cf767f6f8a0c2cdb3416bbef72181df4d0fe73f14"
+checksum = "32677bed4724cf5acfc0a6e253be59bdf934239bd35e0e5f7c67966db69bf39a"
 dependencies = [
+ "foldhash",
  "indexmap",
  "itoa",
  "memchr",

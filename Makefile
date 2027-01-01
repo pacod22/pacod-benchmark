@@ -2,7 +2,7 @@
 	lint deny ui-check vendor-gw vendor-gw-worktree vendor-id vendor-check binaries plan
 
 # Tag of the images built by "make images"; the same value as BENCH_VERSION in .env.
-VERSION ?= 0.1.0
+VERSION ?= 0.6.0
 # The pacod-gw checkout the agent, mock and minimal gateway images are built from.
 PACOD_GW_SRC ?= ../pacod-gw
 
