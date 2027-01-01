@@ -13,7 +13,7 @@ if ! docker ps --format '{{.Names}}' | grep -qx "$name"; then
     docker start "$name" >/dev/null
   else
     docker run -d --name "$name" --shm-size=256m -e POSTGRES_PASSWORD=test -p 127.0.0.1:25436:5432 \
-      postgres:18.6-alpine3.24 >/dev/null
+      postgres:18.6-alpine3.24@sha256:9ba53c7d41ea093baf5c1ba635ba5434c4f979880527d49bb7d9237d3193085b >/dev/null
   fi
 fi
 
