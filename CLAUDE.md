@@ -19,10 +19,15 @@ for how the code is laid out.
 
 ```sh
 make test-services   # PostgreSQL for the API's tests (25436)
-make verify          # fmt, clippy -D warnings, every test, cargo deny, the UI's checks, vendor-check, compose
+make verify          # fmt, clippy -D warnings, every test, cargo deny, the UI's checks, vendor-check, compose, workflows
 make dev-up          # the stack from the working tree; PROFILE=dev-gateway adds pacod-gw-lite
 make plan SUITE=examples/suites/modes.yaml
 ```
+
+**CI** (`.github/workflows/`) calls the same targets: `ci.yml` on every push to `main`, `development` or
+`ci/<anything>` and on every pull request, with the two images built and started (`make images-bench
+images-check`); `audit.yml` for published advisories, when a lock file changes and weekly. Neither starts
+the whole stack or runs a benchmark: `make dev-up` does.
 
 ## Rules
 

@@ -1,0 +1,127 @@
+name: CI
+
+# What a change must pass: the parts of "make verify", side by side, and the two images. The jobs call
+# the Makefile's targets, so CI and a local run check the same thing. Advisories of dependencies
+# appear without a change to the code, so they are in audit.yml and never turn this workflow red.
+#
+# Actions are pinned to a commit; the comment names the release. The versions of Rust and Node come
+# from the files that build the images.
+
+on:
+  push:
+    # ci/<anything> checks a branch without a pull request.
+    branches: [main, development, "ci/**"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  # Line numbers are enough for a backtrace, and keep the build and its cache small.
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+
+jobs:
+  # ---------------------------------------------------------------------------------------
+  rust-lint:
+    name: Rust (format, lints, licences)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Rust, the version of the image
+        run: |
+          version="$(sed -n 's/^ARG RUST_IMAGE=.*-rust-\([0-9.]*\)-.*/\1/p' deploy/docker/rust.Dockerfile)"
+          [ -n "$version" ] || { echo "no Rust version in deploy/docker/rust.Dockerfile" >&2; exit 1; }
+          rustup toolchain install "$version" --profile default
+          rustup default "$version"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Cargo.lock matches the manifests
+        run: cargo fetch --locked
+      - run: make lint
+      - uses: taiki-e/install-action@72c3ce8c13229c05980c8b8d810f42bc12148908 # v2.91.12
+        with:
+          tool: cargo-deny@0.20.2
+      - name: Licences, banned crates and sources (deny.toml)
+        run: cargo deny --locked check bans licenses sources
+
+  # ---------------------------------------------------------------------------------------
+  rust-test:
+    name: Rust (tests, with PostgreSQL)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Rust, the version of the image
+        run: |
+          version="$(sed -n 's/^ARG RUST_IMAGE=.*-rust-\([0-9.]*\)-.*/\1/p' deploy/docker/rust.Dockerfile)"
+          [ -n "$version" ] || { echo "no Rust version in deploy/docker/rust.Dockerfile" >&2; exit 1; }
+          rustup toolchain install "$version" --profile default
+          rustup default "$version"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          # A failed test does not make the compiled crates worse.
+          cache-on-failure: "true"
+      - name: Cargo.lock matches the manifests
+        run: cargo fetch --locked
+      - run: make test-rust
+      - name: The vendored copies are commits, and their contracts are read
+        run: make vendor-check
+
+  # ---------------------------------------------------------------------------------------
+  ui:
+    name: UI (types, format, tests, build)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Node version of the UI's image
+        id: node
+        run: |
+          version="$(sed -n 's/^ARG NODE_IMAGE=node:\([0-9.]*\)-.*/\1/p' deploy/docker/ui.Dockerfile)"
+          [ -n "$version" ] || { echo "no Node version in deploy/docker/ui.Dockerfile" >&2; exit 1; }
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ steps.node.outputs.version }}
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      - run: npm ci --no-audit --no-fund
+        working-directory: ui
+      - run: make ui-check
+
+  # ---------------------------------------------------------------------------------------
+  deploy:
+    name: Compose files and workflows
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: make deploy-check
+
+  # ---------------------------------------------------------------------------------------
+  images:
+    name: Images (build, start)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: make images-bench
+      - name: Neither image runs as root, and both start
+        run: make images-check
