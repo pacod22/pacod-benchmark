@@ -1,10 +1,16 @@
 # pacod-benchmark
 
+[![Release](https://img.shields.io/github/v/release/pacod22/pacod-benchmark?label=release)](https://github.com/pacod22/pacod-benchmark/releases/latest)
+
 Benchmarks of [pacod-gw](../pacod-gw): its managed and proxy modes, the minimal gateway
 (pacod-gw-lite), its deployment layouts, and other gateway products, in many configurations at
 once, each measured against a baseline straight to the mock. Its own UI writes the suites,
 starts the runs, follows them second by second and compares them; its reports go to pacod-gw's
 console (**Platform → Testing → Benchmarks**), published from here or uploaded as a file.
+
+**Status:** the badge shows the current official release. The eight pacod products and pacod-stack are
+released together, under one version number. They are before version 1.0: settings and interfaces may still
+change between releases. New work goes on the branch `development` ([how releases work](https://github.com/pacod22/pacod-stack#releases)).
 
 It builds on what the pacod products already have:
 
